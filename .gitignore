@@ -1,0 +1,22 @@
+# Binaries
+
+# Test binary
+
+# Output
+
+# Go workspace file
+
+# Environment
+.env
+.env.local
+
+# Database
+data/*.db
+data/*.db-*
+
+# Books (PDFs)
+books/*.pdf
+
+# IDE
+
+# OS
