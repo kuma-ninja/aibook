@@ -151,14 +151,49 @@ func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.Us
 
 // handleQuestion processes user questions using the query handler
 func (b *BotOrchestrator) handleQuestion(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	log.Printf("Processing question from %s: %s", msg.Username, msg.Text)
+	log.Printf("🤔 Processing question from %s: %s", user.Username, msg.Text)
+
+	// Check if user is currently reading a book
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err == nil {
+		// Find this user's active reading
+		for _, p := range progressList {
+			if p.UserID == user.ID {
+				// User is reading a book - use book context!
+				log.Printf("📚 User is reading book %s, using book context", p.BookID)
+
+				response, err := b.queryHandler.HandleQuery(ctx, user.ID, p.BookID, msg.Text)
+				if err != nil {
+					log.Printf("❌ AI Error with book context: %v", err)
+					b.sendError(ctx, msg.ChatID, "Failed to process question with book context")
+					return
+				}
+
+				b.sendMessage(ctx, msg.ChatID, "📚 "+response)
+				return
+			}
+		}
+	}
+
+	// No active reading - use general AI
+	log.Printf("💬 No active reading, using general AI")
 	response, err := b.queryHandler.HandleQueryGeneral(ctx, msg.Text)
 	if err != nil {
-		log.Printf("❌ Failed to send message: %v", err)
-		b.sendError(ctx, msg.ChatID, "Sorry I couldn't process your question")
+		log.Printf("❌ AI Error: %v", err)
+
+		errorMsg := fmt.Sprintf(`❌ **AI Error**
+
+I couldn't process your question. Make sure Ollama is running!
+
+Error: %v
+
+Type \"!help\" for available commands.`, err)
+
+		b.sendMessage(ctx, msg.ChatID, errorMsg)
 		return
 	}
-	b.sendMessage(ctx, msg.ChatID, response)
+
+	b.sendMessage(ctx, msg.ChatID, "🤖 "+response)
 }
 
 func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
