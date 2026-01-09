@@ -139,12 +139,13 @@ Just ask me questions about what you've read!`
 
 // handleQuestion processes user questions using the query handler
 func (b *BotOrchestrator) handleQuestion(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	// For now, just echo with a friendly message
-	// TODO: Wire up actual query handler when we have a book being read
-	
-	response := fmt.Sprintf("👋 Hi %s! I received your message: \"%s\"\n\nI'm ready to answer questions about books you're reading! Use !start to begin.", 
-		msg.Username, msg.Text)
-	
+	log.Printf("Processing question from %s: %s", msg.Username, msg.Text)
+	response, err := b.queryHandler.HandleQueryGeneral(ctx, msg.Text)
+	if err != nil {
+		log.Printf("❌ Failed to send message: %v", err)
+		b.sendError(ctx, msg.ChatID, "Sorry I couldn't process your question")
+		return
+	}
 	b.sendMessage(ctx, msg.ChatID, response)
 }
 

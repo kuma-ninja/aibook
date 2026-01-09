@@ -80,3 +80,15 @@ Important rules:
 
 	return strings.TrimSpace(response), nil
 }
+
+func (q *QueryHandler) HandleQueryGeneral(ctx context.Context, question string) (string, error) {
+		systemPrompt := `You are a helpful AI assistant. Be friendly, concise and accurate.
+		Keep your response brief (2-3 sentences) unless asked for more detail.`
+
+		response, err := q.ollamaClient.Generate(ctx, systemPrompt, question)
+	if err != nil {
+		return "", fmt.Errorf("failed to get AI response: %w", err)
+	}
+
+	return strings.TrimSpace(response), nil
+}
