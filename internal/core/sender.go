@@ -1,0 +1,129 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/kuma-ninja/aibook/internal/adapters"
+	"github.com/kuma-ninja/aibook/internal/repository"
+)
+
+// BookSender handles sending book chunks to users
+type BookSender struct {
+	messagingClient adapters.MessagingClient
+	bookRepo        repository.BookRepository
+	progressRepo    repository.ProgressRepository
+	messageRepo     repository.MessageRepository
+}
+
+// NewBookSender creates a new book sender
+func NewBookSender(
+	client adapters.MessagingClient,
+	bookRepo repository.BookRepository,
+	progressRepo repository.ProgressRepository,
+	messageRepo repository.MessageRepository,
+) *BookSender {
+	return &BookSender{
+		messagingClient: client,
+		bookRepo:        bookRepo,
+		progressRepo:    progressRepo,
+		messageRepo:     messageRepo,
+	}
+}
+
+// SendNextChunk sends the next chunk of a book to a user
+func (s *BookSender) SendNextChunk(ctx context.Context, userID, bookID, chatID string, chunkText string, chunkNumber int) error {
+	// Send the message
+	msg := adapters.OutgoingMessage{
+		ChatID: chatID,
+		Text:   chunkText,
+	}
+
+	if err := s.messagingClient.SendMessage(ctx, msg); err != nil {
+		return fmt.Errorf("failed to send message: %w", err)
+	}
+
+	// Record the sent message
+	sentMsg := &repository.SentMessage{
+		UserID:      userID,
+		BookID:      bookID,
+		ChunkNumber: chunkNumber,
+		MessageText: chunkText,
+	}
+
+	if err := s.messageRepo.Create(ctx, sentMsg); err != nil {
+		log.Printf("⚠️ Failed to record sent message: %v", err)
+		// Don't fail the whole operation if we can't record
+	}
+
+	// Update progress
+	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	if err != nil {
+		return fmt.Errorf("failed to get progress: %w", err)
+	}
+
+	progress.CurrentChunk = chunkNumber + 1 // Move to next chunk
+
+	if err := s.progressRepo.Update(ctx, progress); err != nil {
+		return fmt.Errorf("failed to update progress: %w", err)
+	}
+
+	return nil
+}
+
+// StartReading initializes a new reading session
+func (s *BookSender) StartReading(ctx context.Context, userID, bookID string) error {
+	// Check if progress already exists
+	_, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	if err == nil {
+		return fmt.Errorf("reading session already exists")
+	}
+
+	// Create new progress record
+	progress := &repository.ReadingProgress{
+		UserID:       userID,
+		BookID:       bookID,
+		CurrentChunk: 0,
+		ReadingSpeed: 1, // Default: 1 message per minute
+		IsPaused:     false,
+	}
+
+	if err := s.progressRepo.Create(ctx, progress); err != nil {
+		return fmt.Errorf("failed to create progress: %w", err)
+	}
+
+	return nil
+}
+
+// PauseReading pauses a reading session
+func (s *BookSender) PauseReading(ctx context.Context, userID, bookID string) error {
+	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	if err != nil {
+		return fmt.Errorf("reading session not found: %w", err)
+	}
+
+	progress.IsPaused = true
+
+	if err := s.progressRepo.Update(ctx, progress); err != nil {
+		return fmt.Errorf("failed to pause reading: %w", err)
+	}
+
+	return nil
+}
+
+// ResumeReading resumes a paused reading session
+func (s *BookSender) ResumeReading(ctx context.Context, userID, bookID string) error {
+	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	if err != nil {
+		return fmt.Errorf("reading session not found: %w", err)
+	}
+
+	progress.IsPaused = false
+
+	if err := s.progressRepo.Update(ctx, progress); err != nil {
+		return fmt.Errorf("failed to resume reading: %w", err)
+	}
+
+	return nil
+}
