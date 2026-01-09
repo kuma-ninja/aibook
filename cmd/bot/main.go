@@ -59,6 +59,7 @@ func main() {
 	ollamaClient := service.NewOllamaClient(cfg.OllamaHost, cfg.OllamaModel)
 	antiSpoiler := service.NewAntiSpoilerGuard(messageRepoAdapter)
 	contextBuilder := service.NewContextBuilder(messageRepoAdapter, pdfParser)
+	bookManager := service.NewBookManager(pdfParser, bookRepo, "./books")
 
 	// Initialize core components
 	queryHandler := core.NewQueryHandler(ollamaClient, contextBuilder, antiSpoiler)
@@ -85,7 +86,15 @@ func main() {
 	bookSender := core.NewBookSender(discordAdapter, bookRepo, progressRepo, messageRepo)
 
 	// Create bot orchestrator
-	bot := core.NewBotOrchestrator(discordAdapter, userRepo, queryHandler)
+	bot := core.NewBotOrchestrator(
+		discordAdapter,
+		userRepo,
+		bookRepo,
+		progressRepo,
+		queryHandler,
+		bookSender,
+		bookManager,
+	)
 
 	// Start bot
 	if err := bot.Start(ctx); err != nil {
@@ -94,6 +103,7 @@ func main() {
 
 	// Wait for interrupt signal
 	fmt.Println("✅ Bot is running! Press Ctrl+C to stop.")
+	fmt.Println(" Place PDF files in ./books/ folder")
 	fmt.Println("   Try sending a message in Discord!")
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -106,7 +116,7 @@ func main() {
 	}
 
 	fmt.Println("👋 Goodbye!")
-	
+
 	// Suppress unused variable warnings for now
 	_ = bookSender
 }
