@@ -20,3 +20,4 @@ books/*.pdf
 # IDE
 
 # OS
+.DS_Store

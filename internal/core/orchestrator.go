@@ -151,14 +151,49 @@ func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.Us
 
 // handleQuestion processes user questions using the query handler
 func (b *BotOrchestrator) handleQuestion(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	log.Printf("Processing question from %s: %s", msg.Username, msg.Text)
+	log.Printf("🤔 Processing question from %s: %s", user.Username, msg.Text)
+
+	// Check if user is currently reading a book
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err == nil {
+		// Find this user's active reading
+		for _, p := range progressList {
+			if p.UserID == user.ID {
+				// User is reading a book - use book context!
+				log.Printf("📚 User is reading book %s, using book context", p.BookID)
+
+				response, err := b.queryHandler.HandleQuery(ctx, user.ID, p.BookID, msg.Text)
+				if err != nil {
+					log.Printf("❌ AI Error with book context: %v", err)
+					b.sendError(ctx, msg.ChatID, "Failed to process question with book context")
+					return
+				}
+
+				b.sendMessage(ctx, msg.ChatID, "📚 "+response)
+				return
+			}
+		}
+	}
+
+	// No active reading - use general AI
+	log.Printf("💬 No active reading, using general AI")
 	response, err := b.queryHandler.HandleQueryGeneral(ctx, msg.Text)
 	if err != nil {
-		log.Printf("❌ Failed to send message: %v", err)
-		b.sendError(ctx, msg.ChatID, "Sorry I couldn't process your question")
+		log.Printf("❌ AI Error: %v", err)
+
+		errorMsg := fmt.Sprintf(`❌ **AI Error**
+
+I couldn't process your question. Make sure Ollama is running!
+
+Error: %v
+
+Type \"!help\" for available commands.`, err)
+
+		b.sendMessage(ctx, msg.ChatID, errorMsg)
 		return
 	}
-	b.sendMessage(ctx, msg.ChatID, response)
+
+	b.sendMessage(ctx, msg.ChatID, "🤖 "+response)
 }
 
 func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
@@ -282,19 +317,151 @@ Ask me questions about what you've read!`, book.Title, book.TotalChunks)
 }
 
 func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.User, chatID string) {
-	b.sendMessage(ctx, chatID, "⏭️ Next chunk (coming soon)")
+	// Get all active reading sessions for this user
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get reading progress")
+		return
+	}
+
+	// Find this user's active reading
+	var userProgress *repository.ReadingProgress
+	for _, p := range progressList {
+		if p.UserID == user.ID {
+			userProgress = p
+			break
+		}
+	}
+
+	if userProgress == nil {
+		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nUse `!start <book-id>` to begin!")
+		return
+	}
+
+	// Get the book
+	book, err := b.bookManager.GetBook(ctx, userProgress.BookID)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get book info")
+		return
+	}
+
+	// Check if finished
+	if userProgress.CurrentChunk >= book.TotalChunks {
+		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nUse `!books` to see other books.", book.Title))
+		return
+	}
+
+	// Get next chunk
+	chunk, err := b.bookManager.GetChunk(ctx, userProgress.BookID, userProgress.CurrentChunk)
+	if err != nil {
+		b.sendError(ctx, chatID, fmt.Sprintf("Failed to get chunk: %v", err))
+		return
+	}
+
+	// Send the chunk
+	if err := b.bookSender.SendNextChunk(ctx, user.ID, userProgress.BookID, chatID, chunk.Text, userProgress.CurrentChunk); err != nil {
+		b.sendError(ctx, chatID, "Failed to send chunk")
+		return
+	}
+
+	// Send progress update
+	progress := fmt.Sprintf("📖 Chunk %d/%d (%d%% complete)",
+		userProgress.CurrentChunk+1,
+		book.TotalChunks,
+		(userProgress.CurrentChunk+1)*100/book.TotalChunks)
+
+	b.sendMessage(ctx, chatID, progress)
 }
 
 func (b *BotOrchestrator) cmdPauseReading(ctx context.Context, user *repository.User, chatID string) {
-	b.sendMessage(ctx, chatID, "⏸️ Reading paused.")
+	// Get user's active readings
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get reading progress")
+		return
+	}
+
+	// Find this user's reading
+	var userProgress *repository.ReadingProgress
+	for _, p := range progressList {
+		if p.UserID == user.ID {
+			userProgress = p
+			break
+		}
+	}
+
+	if userProgress == nil {
+		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.")
+		return
+	}
+
+	// Get book name
+	book, _ := b.bookManager.GetBook(ctx, userProgress.BookID)
+	bookTitle := "your book"
+	if book != nil {
+		bookTitle = book.Title
+	}
+
+	// Pause it
+	if err := b.bookSender.PauseReading(ctx, user.ID, userProgress.BookID); err != nil {
+		b.sendError(ctx, chatID, fmt.Sprintf("Failed to pause: %v", err))
+		return
+	}
+
+	b.sendMessage(ctx, chatID, fmt.Sprintf("⏸️ **Paused**\n\n%s has been paused.\nUse `!resume` to continue.", bookTitle))
 }
 
 func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository.User, chatID string) {
-	b.sendMessage(ctx, chatID, "▶️ Reading resumed.")
+	b.sendMessage(ctx, chatID, "▶️ **Resume**\n\n(Full implementation coming soon)\n\nUse `!next` to continue reading.")
 }
 
 func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
-	b.sendMessage(ctx, chatID, "📊 Status (coming soon)")
+
+	// Get all active reading sessions for this user
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get reading progress")
+		return
+	}
+
+	// Filter for this user
+	var userReadings []*repository.ReadingProgress
+	for _, p := range progressList {
+		if p.UserID == user.ID {
+			userReadings = append(userReadings, p)
+		}
+	}
+
+	if len(userReadings) == 0 {
+		b.sendMessage(ctx, chatID, "📊 **No Active Reading Sessions**\n\nYou're not currently reading any books.\nUse `!books` to see available books and `!start <book-id>` to begin!")
+		return
+	}
+
+	// Build status message
+	var response strings.Builder
+	response.WriteString("📊 **Your Reading Progress**\n\n")
+
+	for _, progress := range userReadings {
+		book, err := b.bookManager.GetBook(ctx, progress.BookID)
+		if err != nil {
+			continue
+		}
+
+		percentage := progress.CurrentChunk * 100 / book.TotalChunks
+		status := "▶️ Active"
+		if progress.IsPaused {
+			status = "⏸️ Paused"
+		}
+
+		response.WriteString(fmt.Sprintf("**%s**\n", book.Title))
+		response.WriteString(fmt.Sprintf("  Status: %s\n", status))
+		response.WriteString(fmt.Sprintf("  Progress: %d/%d chunks (%d%%)\n", progress.CurrentChunk, book.TotalChunks, percentage))
+		response.WriteString(fmt.Sprintf("  Speed: %d msg/min\n\n", progress.ReadingSpeed))
+	}
+
+	response.WriteString("Use `!next` to continue reading!")
+
+	b.sendMessage(ctx, chatID, response.String())
 }
 
 // sendMessage sends a message to a chat
