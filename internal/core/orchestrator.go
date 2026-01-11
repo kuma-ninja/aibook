@@ -8,25 +8,38 @@ import (
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
+	"github.com/kuma-ninja/aibook/internal/service"
 )
 
 // BotOrchestrator coordinates all bot operations
 type BotOrchestrator struct {
 	messagingClient adapters.MessagingClient
 	userRepo        repository.UserRepository
+	bookRepo        repository.BookRepository
+	progressRepo    repository.ProgressRepository
 	queryHandler    *QueryHandler
+	bookSender      *BookSender
+	bookManager     *service.BookManager
 }
 
 // NewBotOrchestrator creates a new bot orchestrator
 func NewBotOrchestrator(
 	client adapters.MessagingClient,
 	userRepo repository.UserRepository,
+	bookRepo repository.BookRepository,
+	progressRepo repository.ProgressRepository,
 	queryHandler *QueryHandler,
+	bookSender *BookSender,
+	bookManager *service.BookManager,
 ) *BotOrchestrator {
 	return &BotOrchestrator{
 		messagingClient: client,
 		userRepo:        userRepo,
+		bookRepo:        bookRepo,
+		progressRepo:    progressRepo,
 		queryHandler:    queryHandler,
+		bookSender:      bookSender,
+		bookManager:     bookManager,
 	}
 }
 
@@ -56,7 +69,7 @@ func (b *BotOrchestrator) Stop(ctx context.Context) error {
 // handleMessage processes incoming messages
 func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	ctx := context.Background()
-	
+
 	log.Printf("📨 Received message from %s (%s): %s", msg.Username, msg.UserID, msg.Text)
 
 	// Ensure user exists in database
@@ -101,37 +114,36 @@ func (b *BotOrchestrator) getOrCreateUser(ctx context.Context, msg adapters.Inco
 
 // handleCommand processes bot commands
 func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	command := strings.TrimPrefix(strings.TrimPrefix(msg.Text, "!"), "/")
-	command = strings.ToLower(strings.Fields(command)[0])
+	text := strings.TrimPrefix(strings.TrimPrefix(msg.Text, "!"), "/")
+	parts := strings.Fields(text)
+
+	if len(parts) == 0 {
+		return
+	}
+
+	command := strings.ToLower(parts[0])
 
 	var response string
 
 	switch command {
 	case "help":
-		response = `📚 **AIBook Bot Commands**
-
-!help - Show this help message
-!start <book> - Start reading a book
-!pause - Pause current reading
-!resume - Resume reading
-!status - Check reading progress
-
-Just ask me questions about what you've read!`
-
-	case "status":
-		response = "📊 Status feature coming soon!"
-
+		b.cmdHelp(ctx, msg.ChatID)
+	case "books":
+		b.cmdListBooks(ctx, msg.ChatID)
+	case "load":
+		b.cmdLoadBook(ctx, user, msg.ChatID, parts)
 	case "start":
-		response = "📖 Book loading feature coming soon! For now, I'm in test mode."
-
+		b.cmdStartReading(ctx, user, msg.ChatID, parts)
 	case "pause":
-		response = "⏸️ Reading paused."
-
+		b.cmdPauseReading(ctx, user, msg.ChatID)
 	case "resume":
-		response = "▶️ Reading resumed."
-
+		b.cmdResumeReading(ctx, user, msg.ChatID)
+	case "status":
+		b.cmdStatus(ctx, user, msg.ChatID)
+	case "next":
+		b.cmdNextChunk(ctx, user, msg.ChatID)
 	default:
-		response = fmt.Sprintf("Unknown command: %s\nType !help for available commands.", command)
+		b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("❓ Unknown command: `%s`\n\nType `!help` for available commands.", command))
 	}
 
 	b.sendMessage(ctx, msg.ChatID, response)
@@ -147,6 +159,142 @@ func (b *BotOrchestrator) handleQuestion(ctx context.Context, user *repository.U
 		return
 	}
 	b.sendMessage(ctx, msg.ChatID, response)
+}
+
+func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
+	help := `📚 **AIBook Bot Commands**
+
+**Book Management:**
+!books - List all loaded books
+!load <filename> <title> - Load a PDF from books/ folder
+  Example: !load mybook.pdf "The Great Book"
+
+**Reading:**
+!start <book-id> - Start reading a book
+!next - Get the next chunk manually
+!pause - Pause automatic reading
+!resume - Resume automatic reading
+!status - Check your reading progress
+
+**Questions:**
+Just type any question about what you've read!
+
+**Note:** Place PDF files in the books/ folder before loading.`
+
+	b.sendMessage(ctx, chatID, help)
+}
+
+func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
+	books, err := b.bookManager.ListBooks(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to list books")
+		return
+	}
+
+	if len(books) == 0 {
+		b.sendMessage(ctx, chatID, "📚 No books loaded yet.\n\nUse `!load <filename> <title>` to load a book.")
+		return
+	}
+
+	var response strings.Builder
+	response.WriteString("📚 **Available Books:**\n\n")
+
+	for i, book := range books {
+		response.WriteString(fmt.Sprintf("%d. **%s** by %s\n", i+1, book.Title, book.Author))
+		response.WriteString(fmt.Sprintf("   ID: `%s`\n", book.ID))
+		response.WriteString(fmt.Sprintf("   Chunks: %d\n\n", book.TotalChunks))
+	}
+
+	b.sendMessage(ctx, chatID, response.String())
+}
+
+func (b *BotOrchestrator) cmdLoadBook(ctx context.Context, user *repository.User, chatID string, parts []string) {
+	if len(parts) < 3 {
+		b.sendMessage(ctx, chatID, "❌ Usage: `!load <filename> <title>`\n\nExample: `!load mybook.pdf \"The Great Book\"`")
+		return
+	}
+
+	filename := parts[1]
+	title := strings.Join(parts[2:], " ")
+	title = strings.Trim(title, "\"")
+
+	b.sendMessage(ctx, chatID, fmt.Sprintf("📖 Loading book '%s'...", title))
+
+	book, err := b.bookManager.LoadBook(ctx, filename, title, "Unknown Author", 500)
+	if err != nil {
+		b.sendError(ctx, chatID, fmt.Sprintf("Failed to load book: %v", err))
+		return
+	}
+
+	response := fmt.Sprintf(`✅ **Book Loaded Successfully!**
+
+**Title:** %s
+**Book ID:** %s
+**Total Chunks:** %d
+
+Use \"!start %s\" to begin reading!`, book.Title, book.ID, book.TotalChunks, book.ID)
+
+	b.sendMessage(ctx, chatID, response)
+}
+
+func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.User, chatID string, parts []string) {
+	if len(parts) < 2 {
+		b.sendMessage(ctx, chatID, "❌ Usage: `!start <book-id>`\n\nUse `!books` to see available books.")
+		return
+	}
+
+	bookID := parts[1]
+
+	book, err := b.bookManager.GetBook(ctx, bookID)
+	if err != nil {
+		b.sendError(ctx, chatID, "Book not found. Use `!books` to see available books.")
+		return
+	}
+
+	if err := b.bookSender.StartReading(ctx, user.ID, bookID); err != nil {
+		if strings.Contains(err.Error(), "already exists") {
+			b.sendMessage(ctx, chatID, "📖 You're already reading this book! Use `!next` to continue.")
+			return
+		}
+		b.sendError(ctx, chatID, fmt.Sprintf("Failed to start reading: %v", err))
+		return
+	}
+
+	chunk, err := b.bookManager.GetChunk(ctx, bookID, 0)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get first chunk")
+		return
+	}
+
+	if err := b.bookSender.SendNextChunk(ctx, user.ID, bookID, chatID, chunk.Text, 0); err != nil {
+		b.sendError(ctx, chatID, "Failed to send chunk")
+		return
+	}
+
+	response := fmt.Sprintf(`📖 **Started Reading: %s**
+
+Chunk 1/%d sent!
+
+Use \"!next\" for the next chunk.
+Ask me questions about what you've read!`, book.Title, book.TotalChunks)
+
+	b.sendMessage(ctx, chatID, response)
+}
+
+func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.User, chatID string) {
+	b.sendMessage(ctx, chatID, "⏭️ Next chunk (coming soon)")
+}
+
+func (b *BotOrchestrator) cmdPauseReading(ctx context.Context, user *repository.User, chatID string) {
+	b.sendMessage(ctx, chatID, "⏸️ Reading paused.")
+}
+
+func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository.User, chatID string) {
+	b.sendMessage(ctx, chatID, "▶️ Reading resumed.")
+}
+
+func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
+	b.sendMessage(ctx, chatID, "📊 Status (coming soon)")
 }
 
 // sendMessage sends a message to a chat
