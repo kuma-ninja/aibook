@@ -1,4 +1,5 @@
 # Binaries
+bin/*
 
 # Test binary
 
@@ -20,4 +21,4 @@ books/*.pdf
 # IDE
 
 # OS
-.DS_Store
+**/.DS_Store
