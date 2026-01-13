@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kuma-ninja/aibook/internal/repository"
 )
@@ -98,4 +100,78 @@ func (bm *BookManager) GetChunk(ctx context.Context, bookID string, chunkNumber 
 	chunk.BookID = bookID
 
 	return &chunk, nil
+}
+
+// AutoloadBooks scans the books directory and loads all PDFs that aren't already in the database
+func (bm *BookManager) AutoloadBooks(ctx context.Context, chunkSize int) error {
+	log.Printf("📚 Scanning books directory: %s", bm.booksDir)
+
+	// Check if books directory exists
+	if _, err := os.Stat(bm.booksDir); os.IsNotExist(err) {
+		log.Printf("⚠️ Books directory doesn't exist, creating: %s", bm.booksDir)
+		if err := os.MkdirAll(bm.booksDir, 0755); err != nil {
+			return fmt.Errorf("failed to create books directory: %w", err)
+		}
+		return nil
+	}
+
+	// Get all existing books from database
+	existingBooks, err := bm.bookRepo.List(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list existing books: %w", err)
+	}
+
+	// Create a map of existing book paths for quick lookup
+	existingPaths := make(map[string]bool)
+	for _, book := range existingBooks {
+		existingPaths[book.PDFPath] = true
+	}
+
+	// Scan directory for PDF files
+	entries, err := os.ReadDir(bm.booksDir)
+	if err != nil {
+		return fmt.Errorf("failed to read books directory: %w", err)
+	}
+
+	loadedCount := 0
+	skippedCount := 0
+
+	for _, entry := range entries {
+		// Skip directories and non-PDF files
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".pdf") {
+			continue
+		}
+
+		pdfPath := filepath.Join(bm.booksDir, entry.Name())
+
+		// Skip if already loaded
+		if existingPaths[pdfPath] {
+			log.Printf("⏭️ Skipping already loaded: %s", entry.Name())
+			skippedCount++
+			continue
+		}
+
+		// Extract title from filename (remove .pdf extension)
+		title := strings.TrimSuffix(entry.Name(), ".pdf")
+
+		log.Printf("📖 Loading new book: %s", title)
+
+		// Load the book
+		_, err := bm.LoadBook(ctx, entry.Name(), title, "Unknown Author", chunkSize)
+		if err != nil {
+			log.Printf("❌ Failed to load %s: %v", entry.Name(), err)
+			continue
+		}
+
+		log.Printf("✅ Successfully loaded: %s", title)
+		loadedCount++
+	}
+
+	if loadedCount > 0 {
+		log.Printf("📚 Autoload complete: %d new book(s) loaded, %d skipped", loadedCount, skippedCount)
+	} else {
+		log.Printf("📚 Autoload complete: No new books found (%d already loaded)", skippedCount)
+	}
+
+	return nil
 }

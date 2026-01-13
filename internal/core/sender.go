@@ -147,3 +147,31 @@ func (s *BookSender) SetReadingSpeed(ctx context.Context, userID, bookID string,
 
 	return nil
 }
+
+// PauseAllUserReadingsExcept pauses all active reading sessions for a user except the specified book
+func (s *BookSender) PauseAllUserReadingsExcept(ctx context.Context, userID, exceptBookID string) (int, error) {
+	// Get all active readings for this user
+	activeReadings, err := s.progressRepo.GetActiveReadingsByUser(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get active readings: %w", err)
+	}
+
+	pausedCount := 0
+	for _, progress := range activeReadings {
+		// Skip the book we want to keep active
+		if progress.BookID == exceptBookID {
+			continue
+		}
+
+		// Pause this reading session
+		progress.IsPaused = true
+		if err := s.progressRepo.Update(ctx, progress); err != nil {
+			log.Printf("⚠️ Failed to pause reading for book %s: %v", progress.BookID, err)
+			continue
+		}
+
+		pausedCount++
+	}
+
+	return pausedCount, nil
+}
