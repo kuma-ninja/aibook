@@ -129,8 +129,6 @@ func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.Us
 		b.cmdHelp(ctx, msg.ChatID)
 	case "books":
 		b.cmdListBooks(ctx, msg.ChatID)
-	case "load":
-		b.cmdLoadBook(ctx, user, msg.ChatID, parts)
 	case "start":
 		b.cmdStartReading(ctx, user, msg.ChatID, parts)
 	case "pause":
@@ -199,9 +197,7 @@ func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
 	help := `📚 **AIBook Bot Commands**
 
 **Book Management:**
-!books - List all loaded books
-!load <filename> <title> - Load a PDF from books/ folder
-  Example: !load mybook.pdf "The Great Book"
+!books - List all available books
 
 **Reading:**
 !start <book-id> - Start reading a book
@@ -215,7 +211,7 @@ func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
 **Questions:**
 Just type any question about what you've read!
 
-**Note:** Place PDF files in the books/ folder before loading.`
+**Note:** Books are automatically loaded from the books/ folder. Just place your PDF files there and restart the bot!`
 
 	b.sendMessage(ctx, chatID, help)
 }
@@ -228,7 +224,7 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	}
 
 	if len(books) == 0 {
-		b.sendMessage(ctx, chatID, "📚 No books loaded yet.\n\nUse `!load <filename> <title>` to load a book.")
+		b.sendMessage(ctx, chatID, "📚 No books available.\n\nPlace PDF files in the books/ folder and restart the bot to load them automatically.")
 		return
 	}
 
@@ -242,35 +238,6 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	}
 
 	b.sendMessage(ctx, chatID, response.String())
-}
-
-func (b *BotOrchestrator) cmdLoadBook(ctx context.Context, user *repository.User, chatID string, parts []string) {
-	if len(parts) < 3 {
-		b.sendMessage(ctx, chatID, "❌ Usage: `!load <filename> <title>`\n\nExample: `!load mybook.pdf \"The Great Book\"`")
-		return
-	}
-
-	filename := parts[1]
-	title := strings.Join(parts[2:], " ")
-	title = strings.Trim(title, "\"")
-
-	b.sendMessage(ctx, chatID, fmt.Sprintf("📖 Loading book '%s'...", title))
-
-	book, err := b.bookManager.LoadBook(ctx, filename, title, "Unknown Author", 500)
-	if err != nil {
-		b.sendError(ctx, chatID, fmt.Sprintf("Failed to load book: %v", err))
-		return
-	}
-
-	response := fmt.Sprintf(`✅ **Book Loaded Successfully!**
-
-**Title:** %s
-**Book ID:** %s
-**Total Chunks:** %d
-
-Use \"!start %s\" to begin reading!`, book.Title, book.ID, book.TotalChunks, book.ID)
-
-	b.sendMessage(ctx, chatID, response)
 }
 
 func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.User, chatID string, parts []string) {
@@ -287,11 +254,47 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 		return
 	}
 
-	if err := b.bookSender.StartReading(ctx, user.ID, bookID); err != nil {
-		if strings.Contains(err.Error(), "already exists") {
-			b.sendMessage(ctx, chatID, "📖 You're already reading this book! Use `!next` to continue.")
+	// Check if user already has a reading session for this book
+	existingProgress, err := b.progressRepo.GetByUserAndBook(ctx, user.ID, bookID)
+	bookAlreadyExists := (err == nil && existingProgress != nil)
+
+	// Autopause other books when starting/resuming this one
+	pausedCount, err := b.bookSender.PauseAllUserReadingsExcept(ctx, user.ID, bookID)
+	if err != nil {
+		log.Printf("⚠️ Failed to autopause other readings: %v", err)
+	}
+
+	if bookAlreadyExists {
+		// Book already exists - resume it if paused
+		if existingProgress.IsPaused {
+			if err := b.bookSender.ResumeReading(ctx, user.ID, bookID); err != nil {
+				b.sendError(ctx, chatID, fmt.Sprintf("Failed to resume reading: %v", err))
+				return
+			}
+
+			percentage := existingProgress.CurrentChunk * 100 / book.TotalChunks
+			response := fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nUse `!next` to continue reading.",
+				book.Title, existingProgress.CurrentChunk, book.TotalChunks, percentage)
+
+			if pausedCount > 0 {
+				response += fmt.Sprintf("\n\n⏸️ Auto-paused %d other book(s).", pausedCount)
+			}
+
+			b.sendMessage(ctx, chatID, response)
+			return
+		} else {
+			// Already active
+			if pausedCount > 0 {
+				b.sendMessage(ctx, chatID, fmt.Sprintf("📖 **%s** is now your active book.\n\n⏸️ Paused %d other book(s). Use `!next` to continue.", book.Title, pausedCount))
+			} else {
+				b.sendMessage(ctx, chatID, "📖 You're already reading this book! Use `!next` to continue.")
+			}
 			return
 		}
+	}
+
+	// Book doesn't exist - create new reading session
+	if err := b.bookSender.StartReading(ctx, user.ID, bookID); err != nil {
 		b.sendError(ctx, chatID, fmt.Sprintf("Failed to start reading: %v", err))
 		return
 	}
@@ -313,6 +316,11 @@ Chunk 1/%d sent!
 
 Use \"!next\" for the next chunk.
 Ask me questions about what you've read!`, book.Title, book.TotalChunks)
+
+	// Add autopause notification if any books were paused
+	if pausedCount > 0 {
+		response += fmt.Sprintf("\n\n⏸️ Auto-paused %d other book(s).", pausedCount)
+	}
 
 	b.sendMessage(ctx, chatID, response)
 }
@@ -445,7 +453,65 @@ func (b *BotOrchestrator) cmdPauseReading(ctx context.Context, user *repository.
 }
 
 func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository.User, chatID string) {
-	b.sendMessage(ctx, chatID, "▶️ **Resume**\n\n(Full implementation coming soon)\n\nUse `!next` to continue reading.")
+	// Get all paused readings for this user
+	pausedReadings, err := b.progressRepo.GetPausedReadingsByUser(ctx, user.ID)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get paused readings")
+		return
+	}
+
+	if len(pausedReadings) == 0 {
+		b.sendMessage(ctx, chatID, "📚 You don't have any paused books.\n\nUse `!books` to see available books and `!start <book-id>` to begin reading!")
+		return
+	}
+
+	// If there's only one paused book, resume it automatically
+	if len(pausedReadings) == 1 {
+		progress := pausedReadings[0]
+
+		// Get book info
+		book, err := b.bookManager.GetBook(ctx, progress.BookID)
+		if err != nil {
+			b.sendError(ctx, chatID, "Failed to get book info")
+			return
+		}
+
+		// Pause all other books and resume this one
+		_, err = b.bookSender.PauseAllUserReadingsExcept(ctx, user.ID, progress.BookID)
+		if err != nil {
+			log.Printf("⚠️ Failed to autopause other readings: %v", err)
+		}
+
+		// Resume the book
+		if err := b.bookSender.ResumeReading(ctx, user.ID, progress.BookID); err != nil {
+			b.sendError(ctx, chatID, fmt.Sprintf("Failed to resume: %v", err))
+			return
+		}
+
+		percentage := progress.CurrentChunk * 100 / book.TotalChunks
+		b.sendMessage(ctx, chatID, fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nUse `!next` to continue reading.",
+			book.Title, progress.CurrentChunk, book.TotalChunks, percentage))
+		return
+	}
+
+	// If there are multiple paused books, show a list
+	var response strings.Builder
+	response.WriteString("📚 **Paused Books**\n\n")
+	response.WriteString("You have multiple paused books. Use `!start <book-id>` to resume one:\n\n")
+
+	for i, progress := range pausedReadings {
+		book, err := b.bookManager.GetBook(ctx, progress.BookID)
+		if err != nil {
+			continue
+		}
+
+		percentage := progress.CurrentChunk * 100 / book.TotalChunks
+		response.WriteString(fmt.Sprintf("%d. **%s**\n", i+1, book.Title))
+		response.WriteString(fmt.Sprintf("   ID: `%s`\n", book.ID))
+		response.WriteString(fmt.Sprintf("   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage))
+	}
+
+	b.sendMessage(ctx, chatID, response.String())
 }
 
 func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User, chatID string, parts []string) {

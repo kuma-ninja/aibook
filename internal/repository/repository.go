@@ -97,6 +97,12 @@ type ProgressRepository interface {
 	// GetActiveReadings retrieves all non-paused, non-completed reading sessions
 	GetActiveReadings(ctx context.Context) ([]*ReadingProgress, error)
 
+	// GetActiveReadingsByUser retrieves all active reading sessions for a specific user
+	GetActiveReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error)
+
+	// GetPausedReadingsByUser retrieves all paused reading sessions for a specific user
+	GetPausedReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error)
+
 	// Delete removes a progress record
 	Delete(ctx context.Context, id string) error
 }

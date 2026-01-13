@@ -76,6 +76,12 @@ func main() {
 		fmt.Println("✅ Ollama is available")
 	}
 
+	// Autoload books from directory
+	fmt.Println("📚 Autoloading books from ./books directory...")
+	if err := bookManager.AutoloadBooks(ctx, cfg.DefaultChunkSize); err != nil {
+		log.Printf("⚠️  Failed to autoload books: %v", err)
+	}
+
 	// Create Discord adapter
 	discordAdapter, err := adapters.NewDiscordAdapter(cfg.DiscordBotToken)
 	if err != nil {
