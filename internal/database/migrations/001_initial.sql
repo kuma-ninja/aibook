@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS reading_progress (
     current_chunk INTEGER NOT NULL DEFAULT 0,
     last_sent_at DATETIME,
     completed_at DATETIME,
-    reading_speed INTEGER NOT NULL DEFAULT 1,
+    reading_speed INTEGER NOT NULL DEFAULT 1, -- Number of messages to send at once
     is_paused BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,

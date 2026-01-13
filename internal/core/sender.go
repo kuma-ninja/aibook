@@ -85,7 +85,7 @@ func (s *BookSender) StartReading(ctx context.Context, userID, bookID string) er
 		UserID:       userID,
 		BookID:       bookID,
 		CurrentChunk: 0,
-		ReadingSpeed: 1, // Default: 1 message per minute
+		ReadingSpeed: 1, // Default: 1 message at a time
 		IsPaused:     false,
 	}
 
@@ -123,6 +123,26 @@ func (s *BookSender) ResumeReading(ctx context.Context, userID, bookID string) e
 
 	if err := s.progressRepo.Update(ctx, progress); err != nil {
 		return fmt.Errorf("failed to resume reading: %w", err)
+	}
+
+	return nil
+}
+
+// SetReadingSpeed changes the reading speed for a reading session
+func (s *BookSender) SetReadingSpeed(ctx context.Context, userID, bookID string, speed int) error {
+	if speed < 1 {
+		return fmt.Errorf("speed must be at least 1")
+	}
+
+	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	if err != nil {
+		return fmt.Errorf("reading session not found: %w", err)
+	}
+
+	progress.ReadingSpeed = speed
+
+	if err := s.progressRepo.Update(ctx, progress); err != nil {
+		return fmt.Errorf("failed to update reading speed: %w", err)
 	}
 
 	return nil

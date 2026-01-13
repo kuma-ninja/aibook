@@ -10,21 +10,21 @@ import (
 type Config struct {
 	// Discord configuration
 	DiscordBotToken string
-	
+
 	// Ollama configuration
 	OllamaHost string
 	OllamaModel string
-	
+
 	// Database configuration
 	DatabasePath string
-	
+
 	// Application configuration
 	Environment string
 	LogLevel    string
-	
+
 	// Book reading configuration
 	DefaultChunkSize       int // Characters per chunk
-	DefaultReadingSpeed    int // Messages per minute
+	DefaultReadingSpeed    int // Number of messages to send at once
 	MaxConcurrentReadings  int // Max users reading simultaneously
 }
 
@@ -41,12 +41,12 @@ func LoadConfig() (*Config, error) {
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
 	}
-	
+
 	// Validate required fields
 	if cfg.DiscordBotToken == "" {
 		return nil, fmt.Errorf("DISCORD_BOT_TOKEN is required")
 	}
-	
+
 	return cfg, nil
 }
 

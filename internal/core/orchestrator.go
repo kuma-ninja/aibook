@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -123,8 +124,6 @@ func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.Us
 
 	command := strings.ToLower(parts[0])
 
-	var response string
-
 	switch command {
 	case "help":
 		b.cmdHelp(ctx, msg.ChatID)
@@ -142,11 +141,11 @@ func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.Us
 		b.cmdStatus(ctx, user, msg.ChatID)
 	case "next":
 		b.cmdNextChunk(ctx, user, msg.ChatID)
+	case "speed":
+		b.cmdSetSpeed(ctx, user, msg.ChatID, parts)
 	default:
 		b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("❓ Unknown command: `%s`\n\nType `!help` for available commands.", command))
 	}
-
-	b.sendMessage(ctx, msg.ChatID, response)
 }
 
 // handleQuestion processes user questions using the query handler
@@ -210,6 +209,8 @@ func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
 !pause - Pause automatic reading
 !resume - Resume automatic reading
 !status - Check your reading progress
+!speed <number> - Set reading speed (messages at a time)
+  Example: !speed 3
 
 **Questions:**
 Just type any question about what you've read!
@@ -351,26 +352,58 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 		return
 	}
 
-	// Get next chunk
-	chunk, err := b.bookManager.GetChunk(ctx, userProgress.BookID, userProgress.CurrentChunk)
-	if err != nil {
-		b.sendError(ctx, chatID, fmt.Sprintf("Failed to get chunk: %v", err))
-		return
+	// Send multiple chunks based on reading speed
+	chunksToSend := userProgress.ReadingSpeed
+	chunksSent := 0
+
+	for i := 0; i < chunksToSend; i++ {
+		currentChunkIndex := userProgress.CurrentChunk + i
+
+		// Check if we've reached the end
+		if currentChunkIndex >= book.TotalChunks {
+			break
+		}
+
+		// Get next chunk
+		chunk, err := b.bookManager.GetChunk(ctx, userProgress.BookID, currentChunkIndex)
+		if err != nil {
+			b.sendError(ctx, chatID, fmt.Sprintf("Failed to get chunk: %v", err))
+			return
+		}
+
+		// Send the chunk
+		if err := b.bookSender.SendNextChunk(ctx, user.ID, userProgress.BookID, chatID, chunk.Text, currentChunkIndex); err != nil {
+			b.sendError(ctx, chatID, "Failed to send chunk")
+			return
+		}
+
+		chunksSent++
+
+		// Add a humanized delay between chunks (except for the last one)
+		if i < chunksToSend-1 && currentChunkIndex+1 < book.TotalChunks {
+			time.Sleep(2 * time.Second)
+		}
 	}
 
-	// Send the chunk
-	if err := b.bookSender.SendNextChunk(ctx, user.ID, userProgress.BookID, chatID, chunk.Text, userProgress.CurrentChunk); err != nil {
-		b.sendError(ctx, chatID, "Failed to send chunk")
+	// Refresh progress after sending all chunks
+	userProgress, err = b.progressRepo.GetByUserAndBook(ctx, user.ID, userProgress.BookID)
+	if err != nil {
+		log.Printf("⚠️ Failed to refresh progress: %v", err)
 		return
 	}
 
 	// Send progress update
-	progress := fmt.Sprintf("📖 Chunk %d/%d (%d%% complete)",
-		userProgress.CurrentChunk+1,
-		book.TotalChunks,
-		(userProgress.CurrentChunk+1)*100/book.TotalChunks)
-
-	b.sendMessage(ctx, chatID, progress)
+	percentage := userProgress.CurrentChunk * 100 / book.TotalChunks
+	if userProgress.CurrentChunk >= book.TotalChunks {
+		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nUse `!books` to see other books.", book.Title))
+	} else {
+		progress := fmt.Sprintf("📖 Sent %d chunk(s) | Progress: %d/%d (%d%% complete)",
+			chunksSent,
+			userProgress.CurrentChunk,
+			book.TotalChunks,
+			percentage)
+		b.sendMessage(ctx, chatID, progress)
+	}
 }
 
 func (b *BotOrchestrator) cmdPauseReading(ctx context.Context, user *repository.User, chatID string) {
@@ -415,6 +448,61 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 	b.sendMessage(ctx, chatID, "▶️ **Resume**\n\n(Full implementation coming soon)\n\nUse `!next` to continue reading.")
 }
 
+func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User, chatID string, parts []string) {
+	if len(parts) < 2 {
+		b.sendMessage(ctx, chatID, "❌ Usage: `!speed <number>`\n\nExample: `!speed 3` (sends 3 messages at a time)")
+		return
+	}
+
+	// Parse speed value
+	var speed int
+	if _, err := fmt.Sscanf(parts[1], "%d", &speed); err != nil {
+		b.sendMessage(ctx, chatID, "❌ Invalid speed value. Please provide a number.\n\nExample: `!speed 3`")
+		return
+	}
+
+	if speed < 1 {
+		b.sendMessage(ctx, chatID, "❌ Speed must be at least 1.")
+		return
+	}
+
+	// Get user's active readings
+	progressList, err := b.progressRepo.GetActiveReadings(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get reading progress")
+		return
+	}
+
+	// Find this user's reading
+	var userProgress *repository.ReadingProgress
+	for _, p := range progressList {
+		if p.UserID == user.ID {
+			userProgress = p
+			break
+		}
+	}
+
+	if userProgress == nil {
+		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nUse `!start <book-id>` to begin!")
+		return
+	}
+
+	// Get book name
+	book, _ := b.bookManager.GetBook(ctx, userProgress.BookID)
+	bookTitle := "your book"
+	if book != nil {
+		bookTitle = book.Title
+	}
+
+	// Set the speed
+	if err := b.bookSender.SetReadingSpeed(ctx, user.ID, userProgress.BookID, speed); err != nil {
+		b.sendError(ctx, chatID, fmt.Sprintf("Failed to set speed: %v", err))
+		return
+	}
+
+	b.sendMessage(ctx, chatID, fmt.Sprintf("⚡ **Reading Speed Updated**\n\n%s will now send %d message(s) at a time.\nUse `!next` to continue reading.", bookTitle, speed))
+}
+
 func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
 
 	// Get all active reading sessions for this user
@@ -456,7 +544,7 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 		response.WriteString(fmt.Sprintf("**%s**\n", book.Title))
 		response.WriteString(fmt.Sprintf("  Status: %s\n", status))
 		response.WriteString(fmt.Sprintf("  Progress: %d/%d chunks (%d%%)\n", progress.CurrentChunk, book.TotalChunks, percentage))
-		response.WriteString(fmt.Sprintf("  Speed: %d msg/min\n\n", progress.ReadingSpeed))
+		response.WriteString(fmt.Sprintf("  Speed: %d message(s) at a time\n\n", progress.ReadingSpeed))
 	}
 
 	response.WriteString("Use `!next` to continue reading!")
