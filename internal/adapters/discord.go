@@ -37,8 +37,8 @@ func (d *DiscordAdapter) Connect(ctx context.Context) error {
 	}
 
 	// Set up intents
-	session.Identify.Intents = discordgo.IntentsGuildMessages | 
-		discordgo.IntentsDirectMessages | 
+	session.Identify.Intents = discordgo.IntentsGuildMessages |
+		discordgo.IntentsDirectMessages |
 		discordgo.IntentsMessageContent
 
 	// Register message handler
@@ -70,6 +70,20 @@ func (d *DiscordAdapter) SendMessage(ctx context.Context, msg OutgoingMessage) e
 	_, err := d.session.ChannelMessageSend(msg.ChatID, msg.Text)
 	if err != nil {
 		return fmt.Errorf("failed to send discord message: %w", err)
+	}
+
+	return nil
+}
+
+// SendTyping sends a typing indicator to Discord
+func (d *DiscordAdapter) SendTyping(ctx context.Context, chatID string) error {
+	if d.session == nil {
+		return fmt.Errorf("discord session not connected")
+	}
+
+	err := d.session.ChannelTyping(chatID)
+	if err != nil {
+		return fmt.Errorf("failed to send typing indicator: %w", err)
 	}
 
 	return nil

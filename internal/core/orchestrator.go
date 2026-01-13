@@ -387,8 +387,12 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 
 		chunksSent++
 
-		// Add a humanized delay between chunks (except for the last one)
+		// Add a humanized delay between chunks with typing indicator
 		if i < chunksToSend-1 && currentChunkIndex+1 < book.TotalChunks {
+			// Show typing indicator during the wait
+			if err := b.messagingClient.SendTyping(ctx, chatID); err != nil {
+				log.Printf("⚠️ Failed to send typing indicator: %v", err)
+			}
 			time.Sleep(2 * time.Second)
 		}
 	}
