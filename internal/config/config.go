@@ -46,14 +46,9 @@ func LoadConfig() (*Config, error) {
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
 	}
 
-	// Validate required fields
-	if cfg.DiscordBotToken == "" {
-		return nil, fmt.Errorf("DISCORD_BOT_TOKEN is required")
-	}
-
-	// Validate required fields
-	if cfg.TelegramBotToken == "" {
-		return nil, fmt.Errorf("TELEGRAM_BOT_TOKEN is required")
+	// At least one bot token is required
+	if cfg.DiscordBotToken == "" && cfg.TelegramBotToken == "" {
+		return nil, fmt.Errorf("at least one bot token is required (DISCORD_BOT_TOKEN or TELEGRAM_BOT_TOKEN)")
 	}
 
 	return cfg, nil
