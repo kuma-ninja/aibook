@@ -35,6 +35,7 @@ func main() {
 	fmt.Printf("  📍 Ollama: %s\n", cfg.OllamaHost)
 	fmt.Printf("  💾 Database: %s\n", cfg.DatabasePath)
 	fmt.Println("  🔐 Discord token: [HIDDEN]")
+	fmt.Println("  🔐 Telegram token: [HIDDEN]")
 
 	// Initialize database
 	db, err := database.New(cfg.DatabasePath)
@@ -76,24 +77,20 @@ func main() {
 		fmt.Println("✅ Ollama is available")
 	}
 
-	// Autoload books from directory
-	fmt.Println("📚 Autoloading books from ./books directory...")
-	if err := bookManager.AutoloadBooks(ctx, cfg.DefaultChunkSize); err != nil {
-		log.Printf("⚠️  Failed to autoload books: %v", err)
+	// Create messaging adapter
+	adapter, err := createAdapter(cfg)
+	if err != nil {
+		log.Fatalf("❌ Failed to create adapter: %v", err)
 	}
 
-	// Create Discord adapter
-	discordAdapter, err := adapters.NewDiscordAdapter(cfg.DiscordBotToken)
-	if err != nil {
-		log.Fatalf("❌ Failed to create Discord adapter: %v", err)
-	}
+	fmt.Printf("✅ %s adapter created\n", adapter.GetPlatform())
 
 	// Create book sender (for future use)
-	bookSender := core.NewBookSender(discordAdapter, bookRepo, progressRepo, messageRepo)
+	bookSender := core.NewBookSender(adapter, bookRepo, progressRepo, messageRepo)
 
 	// Create bot orchestrator
 	bot := core.NewBotOrchestrator(
-		discordAdapter,
+		adapter,
 		userRepo,
 		bookRepo,
 		progressRepo,
@@ -125,4 +122,14 @@ func main() {
 
 	// Suppress unused variable warnings for now
 	_ = bookSender
+}
+
+func createAdapter(cfg *config.Config) (adapters.MessagingClient, error) {
+	if cfg.TelegramBotToken != "" {
+		return adapters.NewTelegramAdapter(cfg.TelegramBotToken)
+	}
+	if cfg.DiscordBotToken != "" {
+		return adapters.NewDiscordAdapter(cfg.DiscordBotToken)
+	}
+	return nil, fmt.Errorf("no bot token configured")
 }

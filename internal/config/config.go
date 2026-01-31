@@ -11,8 +11,11 @@ type Config struct {
 	// Discord configuration
 	DiscordBotToken string
 
+	// Telegram configuration
+	TelegramBotToken string
+
 	// Ollama configuration
-	OllamaHost string
+	OllamaHost  string
 	OllamaModel string
 
 	// Database configuration
@@ -23,28 +26,29 @@ type Config struct {
 	LogLevel    string
 
 	// Book reading configuration
-	DefaultChunkSize       int // Characters per chunk
-	DefaultReadingSpeed    int // Number of messages to send at once
-	MaxConcurrentReadings  int // Max users reading simultaneously
+	DefaultChunkSize      int // Characters per chunk
+	DefaultReadingSpeed   int // Messages per minute
+	MaxConcurrentReadings int // Max users reading simultaneously
 }
 
 // LoadConfig loads configuration from environment variables
 func LoadConfig() (*Config, error) {
 	cfg := &Config{
-		DiscordBotToken: getEnv("DISCORD_BOT_TOKEN", ""),
-		OllamaHost:      getEnv("OLLAMA_HOST", "http://localhost:11434"),
-		OllamaModel:     getEnv("OLLAMA_MODEL", "llama3.2:3b"),
-		DatabasePath:    getEnv("DATABASE_PATH", "./data/aibook.db"),
-		Environment:     getEnv("ENVIRONMENT", "development"),
-		LogLevel:        getEnv("LOG_LEVEL", "info"),
+		DiscordBotToken:       getEnv("DISCORD_BOT_TOKEN", ""),
+		TelegramBotToken:      getEnv("TELEGRAM_BOT_TOKEN", ""),
+		OllamaHost:            getEnv("OLLAMA_HOST", "http://localhost:11434"),
+		OllamaModel:           getEnv("OLLAMA_MODEL", "llama3.2:3b"),
+		DatabasePath:          getEnv("DATABASE_PATH", "./data/aibook.db"),
+		Environment:           getEnv("ENVIRONMENT", "development"),
+		LogLevel:              getEnv("LOG_LEVEL", "info"),
 		DefaultChunkSize:      getEnvAsInt("DEFAULT_CHUNK_SIZE", 500),
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
 	}
 
-	// Validate required fields
-	if cfg.DiscordBotToken == "" {
-		return nil, fmt.Errorf("DISCORD_BOT_TOKEN is required")
+	// At least one bot token is required
+	if cfg.DiscordBotToken == "" && cfg.TelegramBotToken == "" {
+		return nil, fmt.Errorf("at least one bot token is required (DISCORD_BOT_TOKEN or TELEGRAM_BOT_TOKEN)")
 	}
 
 	return cfg, nil
