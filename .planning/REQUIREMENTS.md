@@ -12,10 +12,10 @@
 
 ### CI Pipeline
 
-- [ ] **CI-01**: GitHub Actions workflow runs `go build ./...` on PRs
-- [ ] **CI-02**: GitHub Actions workflow runs `go test ./...` on PRs
-- [ ] **CI-03**: GitHub Actions workflow runs `golangci-lint` on PRs
-- [ ] **CI-04**: CI blocks merge on failure
+- [x] **CI-01**: GitHub Actions workflow runs `go build ./...` on PRs
+- [x] **CI-02**: GitHub Actions workflow runs `go test ./...` on PRs
+- [x] **CI-03**: GitHub Actions workflow runs `golangci-lint` on PRs
+- [x] **CI-04**: CI blocks merge on failure
 
 ### Health
 
@@ -57,10 +57,10 @@
 |-------------|-------|--------|
 | CLEAN-01 | Phase 7 | Complete |
 | CLEAN-02 | Phase 7 | Complete |
-| CI-01 | Phase 8 | Pending |
-| CI-02 | Phase 8 | Pending |
-| CI-03 | Phase 8 | Pending |
-| CI-04 | Phase 8 | Pending |
+| CI-01 | Phase 8 | Complete |
+| CI-02 | Phase 8 | Complete |
+| CI-03 | Phase 8 | Complete |
+| CI-04 | Phase 8 | Complete |
 | HEALTH-01 | Phase 8 | Pending |
 | HEALTH-02 | Phase 8 | Pending |
 | HEALTH-03 | Phase 9 | Pending |

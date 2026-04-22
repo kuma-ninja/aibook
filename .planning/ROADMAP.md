@@ -26,7 +26,7 @@ Full details: [milestones/v1.1-ROADMAP.md](milestones/v1.1-ROADMAP.md)
 **Milestone Goal:** Remove the committed binary, add CI/CD pipelines with GitHub Actions, add health check endpoint, and automate Azure Container Apps deployment on merge to main.
 
 - [x] **Phase 7: Repo Cleanup & Deploy Structure** — Remove binary, reorganize deploy/, document secrets (1 plan) (completed 2026-04-22)
-- [ ] **Phase 8: CI Pipeline & Health Endpoint** — GitHub Actions CI on PRs + HTTP health check in bot
+- [ ] **Phase 8: CI Pipeline & Health Endpoint** — GitHub Actions CI on PRs + HTTP health check in bot (2 plans)
 - [ ] **Phase 9: CD Pipeline & Production Deploy** — Auto-deploy to Azure Container Apps on merge to main
 
 ## Phase Details
@@ -55,7 +55,11 @@ Plans:
   2. A PR with a failing test or lint error cannot be merged (CI status check required to pass)
   3. GET /healthz on the running bot returns 200 OK when the database is reachable
   4. GET /healthz returns a non-200 status when the database is unreachable
-**Plans**: TBD
+**Plans**: 2 plans
+
+Plans:
+- [ ] 08-01-PLAN.md — Health endpoint (/healthz) with DB connectivity check + Dockerfile EXPOSE
+- [x] 08-02-PLAN.md — GitHub Actions CI workflow (build, test, lint) + golangci-lint config + branch protection docs
 
 ### Phase 9: CD Pipeline & Production Deploy
 **Goal**: Merging to main automatically builds, pushes, and deploys to Azure Container Apps with health monitoring
