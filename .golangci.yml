@@ -1,0 +1,25 @@
+# golangci-lint configuration
+# Moderate strictness — catches real bugs without excessive noise
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - gosimple
+    - ineffassign
+    - typecheck
+  disable:
+    - exhaustive
+    - wrapcheck
+    - gocyclo
+    - funlen
+
+linters-settings:
+  errcheck:
+    check-type-assertions: true
+
+issues:
+  max-issues-per-linter: 50
+  max-same-issues: 5
