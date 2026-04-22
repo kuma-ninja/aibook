@@ -1,5 +1,6 @@
 # Binaries
 bin/*
+bot
 
 # Test binary
 
@@ -10,7 +11,6 @@ bin/*
 # Environment / secrets
 .env
 .env.local
-deploy/.env
 
 # SSH keys / certificates
 *.key
