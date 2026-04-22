@@ -32,6 +32,55 @@ A WhatsApp/Telegram/Discord bot that progressively sends book content and answer
 - `make lint` - Lint the code
 - `make dev` - Run with hot reload (requires air)
 
+## 🚀 Deployment
+
+Infrastructure runs on **Azure Container Apps + PostgreSQL Flexible Server**, deployed via Bicep template at [`.github/infra/main.bicep`](.github/infra/main.bicep).
+
+### Required Secrets
+
+Configure these in your GitHub repo: **Settings → Secrets and Variables → Actions → New repository secret**
+
+| Secret Name | Required | Description |
+|-------------|----------|-------------|
+| `RESOURCE_GROUP` | Yes | Azure resource group name (e.g., `aibook-rg`) |
+| `LOCATION` | Yes | Azure region (e.g., `eastus`) |
+| `APP_NAME` | Yes | App name prefix for all Azure resources (e.g., `aibook`) |
+| `TELEGRAM_BOT_TOKEN` | At least one¹ | Telegram bot token from @BotFather |
+| `DISCORD_BOT_TOKEN` | At least one¹ | Discord bot token from Developer Portal |
+| `AZURE_OPENAI_ENDPOINT` | Yes | Azure OpenAI endpoint URL (e.g., `https://my-resource.openai.azure.com`) |
+| `AZURE_OPENAI_KEY` | Yes | Azure OpenAI API key |
+| `AZURE_OPENAI_DEPLOYMENT` | No | Model deployment name (default: `gpt-4o-mini`) |
+| `AZURE_OPENAI_API_VERSION` | No | API version (default: `2024-02-01`) |
+| `POSTGRES_ADMIN_PASSWORD` | Yes | PostgreSQL admin password (min 8 chars, uppercase + number required) |
+
+> ¹ At least one bot token (Telegram or Discord) must be provided. Both can be set to run on multiple platforms.
+
+### ⚠️ Azure Prerequisites (Manual Setup Required)
+
+Before the CD pipeline can deploy, you must complete these steps in the Azure portal or CLI:
+
+1. **⚠️ Azure OpenAI Resource** — Create at [portal.azure.com](https://portal.azure.com) → Azure OpenAI → Create resource → Deploy a `gpt-4o-mini` model. Copy the endpoint URL and API key into GitHub secrets.
+
+2. **⚠️ Azure Subscription** — Ensure your subscription has these resource providers registered (the CD pipeline registers them automatically, but if it fails):
+   ```bash
+   az provider register --namespace Microsoft.ContainerRegistry
+   az provider register --namespace Microsoft.App
+   az provider register --namespace Microsoft.OperationalInsights
+   az provider register --namespace Microsoft.DBforPostgreSQL
+   az provider register --namespace Microsoft.Storage
+   ```
+
+3. **⚠️ Resource Group** — The CD pipeline creates this automatically via Bicep, but you need an Azure subscription with Contributor access.
+
+### Infrastructure
+
+The Azure infrastructure is defined in [`.github/infra/main.bicep`](.github/infra/main.bicep) and provisions:
+- Azure Container Registry (Basic SKU)
+- Container Apps Environment with Log Analytics
+- PostgreSQL Flexible Server (Burstable B1ms)
+- Storage Account for book PDFs
+- Container App (bot — long polling, no HTTP ingress)
+
 ## Architecture
 
 Built with clean architecture principles, using the adapter pattern for platform independence.
