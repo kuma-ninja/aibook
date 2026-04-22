@@ -9,27 +9,27 @@ import (
 	"github.com/google/uuid"
 )
 
-// SQLiteMessageRepository implements MessageRepository using SQLite
-type SQLiteMessageRepository struct {
+// PostgresMessageRepository implements MessageRepository using PostgreSQL
+type PostgresMessageRepository struct {
 	db *sql.DB
 }
 
 // NewMessageRepository creates a new message repository
-func NewMessageRepository(db *sql.DB) *SQLiteMessageRepository {
-	return &SQLiteMessageRepository{db: db}
+func NewMessageRepository(db *sql.DB) *PostgresMessageRepository {
+	return &PostgresMessageRepository{db: db}
 }
 
 // Create records a sent message
-func (r *SQLiteMessageRepository) Create(ctx context.Context, msg *SentMessage) error {
+func (r *PostgresMessageRepository) Create(ctx context.Context, msg *SentMessage) error {
 	if msg.ID == "" {
 		msg.ID = uuid.New().String()
 	}
-	
+
 	msg.SentAt = time.Now()
 
 	query := `
 		INSERT INTO sent_messages (id, user_id, book_id, chunk_number, message_text, sent_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
@@ -49,17 +49,17 @@ func (r *SQLiteMessageRepository) Create(ctx context.Context, msg *SentMessage) 
 }
 
 // GetByUserAndBook retrieves message history for a user's book
-func (r *SQLiteMessageRepository) GetByUserAndBook(ctx context.Context, userID, bookID string, limit int) ([]*SentMessage, error) {
+func (r *PostgresMessageRepository) GetByUserAndBook(ctx context.Context, userID, bookID string, limit int) ([]*SentMessage, error) {
 	if limit <= 0 {
-		limit = 100 // Default limit
+		limit = 100
 	}
 
 	query := `
 		SELECT id, user_id, book_id, chunk_number, message_text, sent_at
 		FROM sent_messages
-		WHERE user_id = ? AND book_id = ?
+		WHERE user_id = $1 AND book_id = $2
 		ORDER BY chunk_number DESC
-		LIMIT ?
+		LIMIT $3
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, userID, bookID, limit)
@@ -93,11 +93,11 @@ func (r *SQLiteMessageRepository) GetByUserAndBook(ctx context.Context, userID, 
 }
 
 // GetChunksReadByUser retrieves all chunk numbers that have been sent to a user for a book
-func (r *SQLiteMessageRepository) GetChunksReadByUser(ctx context.Context, userID, bookID string) ([]int, error) {
+func (r *PostgresMessageRepository) GetChunksReadByUser(ctx context.Context, userID, bookID string) ([]int, error) {
 	query := `
 		SELECT DISTINCT chunk_number
 		FROM sent_messages
-		WHERE user_id = ? AND book_id = ?
+		WHERE user_id = $1 AND book_id = $2
 		ORDER BY chunk_number ASC
 	`
 

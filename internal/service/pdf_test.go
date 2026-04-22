@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,12 +49,3 @@ func TestSplitIntoChunks_EmptyText(t *testing.T) {
 	assert.Empty(t, chunks)
 }
 
-func TestPDFParser_GetChunk_NotImplemented(t *testing.T) {
-	parser := NewPDFParser(100)
-	ctx := context.Background()
-	
-	chunk, err := parser.GetChunk(ctx, "book-123", 0)
-	assert.Error(t, err)
-	assert.Nil(t, chunk)
-	assert.Contains(t, err.Error(), "not implemented")
-}

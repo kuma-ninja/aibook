@@ -2,14 +2,14 @@
 
 ## Project Overview
 
-A Discord bot that progressively sends book content to users and answers questions using local AI (Ollama), with built-in anti-spoiler protection.
+A Discord/Telegram bot that progressively sends book content to users and answers questions using AI (Azure OpenAI or local Ollama), with built-in anti-spoiler protection.
 
 ## Tech Stack
 
 - **Language:** Go 1.21+
 - **Platform:** Discord (via discordgo)
-- **Database:** SQLite3
-- **AI:** Ollama (Llama 3.2:3b)
+- **Database:** PostgreSQL 16
+- **AI:** Azure OpenAI (gpt-4o-mini) or Ollama (Llama 3.2:3b)
 - **PDF:** ledongthuc/pdf
 - **Testing:** Go's built-in testing + testify
 
@@ -56,7 +56,7 @@ Clean architecture with clear layer separation:
 - Falls back to general AI when not reading
 - Context builder assembles only read chunks
 - Anti-spoiler guard prevents future content leaks
-- Uses Ollama `/api/generate` endpoint
+- Uses Ollama `/api/chat` endpoint
 
 ### User Management
 
@@ -73,7 +73,7 @@ users (id, chat_id, platform, username, created_at, updated_at)
 UNIQUE(chat_id, platform)
 
 -- Books table
-books (id, title, author, pdf_path, total_chunks, created_at)
+books (id, title, author, blob_url, total_chunks, created_at)
 
 -- Reading progress table
 reading_progress (id, user_id, book_id, current_chunk, last_sent_at,
@@ -87,10 +87,28 @@ sent_messages (id, user_id, book_id, chunk_number, message_text, sent_at)
 ## Configuration (.env)
 
 ```env
+# Bot Tokens (at least one required)
 DISCORD_BOT_TOKEN=your_token_here
+TELEGRAM_BOT_TOKEN=your_token_here
+
+# AI Backend (Azure OpenAI takes priority if endpoint is set)
+AZURE_OPENAI_ENDPOINT=
+AZURE_OPENAI_KEY=
+AZURE_OPENAI_DEPLOYMENT=gpt-4o-mini
+AZURE_OPENAI_API_VERSION=2024-02-01
+
+# Ollama fallback
 OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=llama3.2:3b
-DATABASE_PATH=./data/aibook.db
+
+# Database (required)
+DATABASE_URL=postgres://aibook:aibook@localhost:5432/aibook?sslmode=disable
+
+# Azure Blob Storage (optional)
+AZURE_STORAGE_CONNECTION_STRING=
+AZURE_STORAGE_CONTAINER=books
+
+# Application
 ENVIRONMENT=development
 LOG_LEVEL=info
 DEFAULT_CHUNK_SIZE=500
@@ -108,6 +126,7 @@ aibook/
 │   │   ├── messaging.go               # MessagingClient interface
 │   │   ├── types.go                   # IncomingMessage, OutgoingMessage
 │   │   ├── discord.go                 # Discord implementation
+│   │   ├── telegram.go                # Telegram implementation
 │   │   └── *_test.go
 │   ├── core/
 │   │   ├── orchestrator.go            # Main bot coordinator
@@ -116,10 +135,11 @@ aibook/
 │   ├── service/
 │   │   ├── pdf.go                     # PDF parsing
 │   │   ├── ollama.go                  # AI client
+│   │   ├── azure_openai.go            # Azure OpenAI client
+│   │   ├── blob_storage.go            # Azure Blob Storage
 │   │   ├── antispoiler.go             # Spoiler prevention
 │   │   ├── context.go                 # Context builder
 │   │   ├── bookmanager.go             # Book management
-│   │   ├── repository_adapter.go      # Type conversion adapter
 │   │   └── service.go                 # Service interfaces
 │   ├── repository/
 │   │   ├── repository.go              # Repository interfaces
@@ -127,15 +147,17 @@ aibook/
 │   │   ├── book.go                    # Book CRUD
 │   │   ├── progress.go                # Progress CRUD
 │   │   ├── message.go                 # Message CRUD
+│   │   ├── chunk.go                   # Chunk CRUD
 │   │   └── test_helper.go             # In-memory DB for tests
 │   ├── database/
 │   │   ├── db.go                      # Database connection
 │   │   └── migrations/
-│   │       └── 001_initial.sql        # Schema (embedded)
+│   │       ├── 001_initial.sql        # Schema (embedded)
+│   │       └── 002_chunks.sql         # Chunk storage (embedded)
 │   └── config/
 │       └── config.go                  # Config loading
 ├── books/                             # PDF files go here
-├── data/                              # SQLite database
+├── data/                              # Data files
 ├── tests/
 ├── go.mod
 ├── go.sum
@@ -159,21 +181,14 @@ aibook/
   1. Check if user has active reading session
   2. If yes: Build context from sent_messages table
   3. Include only chunks already sent (anti-spoiler)
-  4. Send context + question to Ollama
+  4. Send context + question to AI (Azure OpenAI or Ollama)
   5. Return AI response
 - System prompt guides AI to only use provided context
 
-### Type Conversion Adapter
-
-- Problem: `repository.SentMessage` vs `service.SentMessage` are different types
-- Solution: `MessageRepoAdapter` converts between layers
-- Avoids circular dependencies while maintaining clean architecture
-
 ### Ollama Integration
 
-- Originally tried `/api/chat` endpoint → EOF errors
-- Switched to `/api/generate` endpoint → works perfectly
-- Converts chat messages to single prompt format
+- Uses `/api/chat` endpoint for chat completions
+- Sends chat messages in OpenAI-compatible format
 - 120 second timeout for slow models
 
 ### Discord Adapter
@@ -207,7 +222,7 @@ aibook/
 ## Testing Strategy
 
 - Unit tests for services and repositories
-- In-memory SQLite for repository tests
+- PostgreSQL test database for repository tests
 - Mock implementations for interfaces
 - Integration tests needed for full flow
 
@@ -275,8 +290,8 @@ Branch: main
 
 ## Current Phase
 
-**Phase 5 Complete:** Real PDF support, book management, AI context integration  
-**Next Phases:** Auto-send chunks, enhanced commands, UX improvements
+**Current:** v1.1 Housekeeping milestone — tech debt, security hardening, refactoring, testing
+**See:** .planning/ROADMAP.md for phase details
 
 ## Key Commits
 
@@ -289,15 +304,16 @@ Branch: main
 ## Environment Requirements
 
 - Go 1.21+
-- Ollama running locally
-- Discord bot token
-- PDF files in books/ folder
+- PostgreSQL 16+ (or compatible)
+- Azure OpenAI API access (or Ollama running locally as fallback)
+- Discord or Telegram bot token
+- PDF files in books/ folder (or Azure Blob Storage configured)
 
 ## Important Notes
 
 - All file updates should be provided as diffs with line context
 - Username in all examples: kuma-ninja
-- Ollama uses /api/generate endpoint (not /api/chat)
-- SQLite connection pool: max 1 connection (SQLite limitation)
+- Ollama uses /api/chat endpoint
+- PostgreSQL connection pool: max 10 open, 5 idle connections
 - Migrations embedded at compile time (no runtime file reads)
 - Context builder prevents spoilers by only using sent chunks

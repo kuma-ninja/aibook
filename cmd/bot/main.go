@@ -32,13 +32,12 @@ func main() {
 	}
 
 	fmt.Println("✅ Configuration loaded")
-	fmt.Printf("  📍 Ollama: %s\n", cfg.OllamaHost)
-	fmt.Printf("  💾 Database: %s\n", cfg.DatabasePath)
+	fmt.Printf("  💾 Database: PostgreSQL\n")
 	fmt.Println("  🔐 Discord token: [HIDDEN]")
 	fmt.Println("  🔐 Telegram token: [HIDDEN]")
 
 	// Initialize database
-	db, err := database.New(cfg.DatabasePath)
+	db, err := database.New(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("❌ Failed to initialize database: %v", err)
 	}
@@ -49,87 +48,127 @@ func main() {
 	// Initialize repositories
 	userRepo := repository.NewUserRepository(db.DB)
 	bookRepo := repository.NewBookRepository(db.DB)
+	chunkRepo := repository.NewChunkRepository(db.DB)
 	progressRepo := repository.NewProgressRepository(db.DB)
 	messageRepo := repository.NewMessageRepository(db.DB)
 
-	// Create adapter for message repository
-	messageRepoAdapter := service.NewMessageRepoAdapter(messageRepo)
+	// Initialize blob storage (optional — skipped if not configured)
+	var blobStorage service.BlobStorage
+	if cfg.AzureStorageConnectionString != "" {
+		bs, err := service.NewAzureBlobStorage(cfg.AzureStorageConnectionString, cfg.AzureStorageContainer)
+		if err != nil {
+			log.Fatalf("Failed to initialize blob storage: %v", err)
+		}
+		blobStorage = bs
+		fmt.Println("  Blob storage: Azure Blob Storage")
+	} else {
+		fmt.Println("  Blob storage: disabled (AZURE_STORAGE_CONNECTION_STRING not set)")
+	}
 
 	// Initialize services
 	pdfParser := service.NewPDFParser(cfg.DefaultChunkSize)
-	ollamaClient := service.NewOllamaClient(cfg.OllamaHost, cfg.OllamaModel)
-	antiSpoiler := service.NewAntiSpoilerGuard(messageRepoAdapter)
-	contextBuilder := service.NewContextBuilder(messageRepoAdapter, pdfParser)
-	bookManager := service.NewBookManager(pdfParser, bookRepo, "./books")
+	aiClient := createAIClient(cfg)
+	antiSpoiler := service.NewAntiSpoilerGuard(messageRepo, chunkRepo)
+	contextBuilder := service.NewContextBuilder(progressRepo, chunkRepo, cfg.ContextWindowChunks)
+	bookManager := service.NewBookManager(pdfParser, bookRepo, chunkRepo, blobStorage, "./books")
 
 	// Initialize core components
-	queryHandler := core.NewQueryHandler(ollamaClient, contextBuilder, antiSpoiler)
+	queryHandler := core.NewQueryHandler(aiClient, contextBuilder, antiSpoiler)
 
 	fmt.Println("✅ Services initialized")
 
-	// Check Ollama availability
+	// Check AI backend availability
 	ctx := context.Background()
-	available, err := ollamaClient.IsAvailable(ctx)
+	available, err := aiClient.IsAvailable(ctx)
 	if err != nil || !available {
-		log.Printf("⚠️  Ollama may not be available: %v", err)
-		log.Println("   Make sure Ollama is running: ollama serve")
+		log.Printf("⚠️  AI backend may not be available: %v", err)
 	} else {
-		fmt.Println("✅ Ollama is available")
+		fmt.Println("✅ AI backend is available")
 	}
 
-	// Create messaging adapter
-	adapter, err := createAdapter(cfg)
+	// Create messaging adapters (one per configured platform)
+	platformAdapters, err := createAdapters(cfg)
 	if err != nil {
-		log.Fatalf("❌ Failed to create adapter: %v", err)
+		log.Fatalf("❌ Failed to create adapters: %v", err)
 	}
 
-	fmt.Printf("✅ %s adapter created\n", adapter.GetPlatform())
+	// Start one orchestrator per adapter
+	var bots []*core.BotOrchestrator
+	for _, adapter := range platformAdapters {
+		fmt.Printf("✅ %s adapter created\n", adapter.GetPlatform())
 
-	// Create book sender (for future use)
-	bookSender := core.NewBookSender(adapter, bookRepo, progressRepo, messageRepo)
+		bookSender := core.NewBookSender(adapter, bookRepo, progressRepo, messageRepo)
+		bot := core.NewBotOrchestrator(
+			adapter,
+			userRepo,
+			bookRepo,
+			progressRepo,
+			queryHandler,
+			bookSender,
+			bookManager,
+		)
 
-	// Create bot orchestrator
-	bot := core.NewBotOrchestrator(
-		adapter,
-		userRepo,
-		bookRepo,
-		progressRepo,
-		queryHandler,
-		bookSender,
-		bookManager,
-	)
+		if err := bot.Start(ctx); err != nil {
+			log.Fatalf("❌ Failed to start %s bot: %v", adapter.GetPlatform(), err)
+		}
 
-	// Start bot
-	if err := bot.Start(ctx); err != nil {
-		log.Fatalf("❌ Failed to start bot: %v", err)
+		bots = append(bots, bot)
 	}
 
-	// Wait for interrupt signal
 	fmt.Println("✅ Bot is running! Press Ctrl+C to stop.")
-	fmt.Println(" Place PDF files in ./books/ folder")
-	fmt.Println("   Try sending a message in Discord!")
+	fmt.Println("   Place PDF files in ./books/ folder")
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
 
-	// Graceful shutdown
 	fmt.Println("\n🛑 Shutting down...")
-	if err := bot.Stop(ctx); err != nil {
-		log.Printf("⚠️  Error during shutdown: %v", err)
+	for _, bot := range bots {
+		if err := bot.Stop(ctx); err != nil {
+			log.Printf("⚠️  Error during shutdown: %v", err)
+		}
 	}
 
 	fmt.Println("👋 Goodbye!")
-
-	// Suppress unused variable warnings for now
-	_ = bookSender
 }
 
-func createAdapter(cfg *config.Config) (adapters.MessagingClient, error) {
+// createAIClient picks Azure OpenAI if configured, otherwise falls back to Ollama
+func createAIClient(cfg *config.Config) service.OllamaClient {
+	if cfg.AzureOpenAIEndpoint != "" {
+		fmt.Printf("  🤖 AI: Azure OpenAI (%s)\n", cfg.AzureOpenAIDeployment)
+		return service.NewAzureOpenAIClient(
+			cfg.AzureOpenAIEndpoint,
+			cfg.AzureOpenAIKey,
+			cfg.AzureOpenAIDeployment,
+			cfg.AzureOpenAIAPIVersion,
+		)
+	}
+	fmt.Printf("  🤖 AI: Ollama (%s @ %s)\n", cfg.OllamaModel, cfg.OllamaHost)
+	return service.NewOllamaClient(cfg.OllamaHost, cfg.OllamaModel)
+}
+
+func createAdapters(cfg *config.Config) ([]adapters.MessagingClient, error) {
+	var result []adapters.MessagingClient
+
 	if cfg.TelegramBotToken != "" {
-		return adapters.NewTelegramAdapter(cfg.TelegramBotToken)
+		a, err := adapters.NewTelegramAdapter(cfg.TelegramBotToken)
+		if err != nil {
+			return nil, fmt.Errorf("telegram: %w", err)
+		}
+		result = append(result, a)
 	}
+
 	if cfg.DiscordBotToken != "" {
-		return adapters.NewDiscordAdapter(cfg.DiscordBotToken)
+		a, err := adapters.NewDiscordAdapter(cfg.DiscordBotToken)
+		if err != nil {
+			return nil, fmt.Errorf("discord: %w", err)
+		}
+		result = append(result, a)
 	}
-	return nil, fmt.Errorf("no bot token configured")
+
+	if len(result) == 0 {
+		return nil, fmt.Errorf("no bot token configured")
+	}
+
+	return result, nil
 }

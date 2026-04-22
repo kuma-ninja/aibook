@@ -7,9 +7,15 @@ bin/*
 
 # Go workspace file
 
-# Environment
+# Environment / secrets
 .env
 .env.local
+deploy/.env
+
+# SSH keys / certificates
+*.key
+*.pem
+*.pub
 
 # Database
 data/*.db

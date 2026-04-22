@@ -1,6 +1,9 @@
 package service
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // BookChunk represents a piece of text from a book
 type BookChunk struct {
@@ -12,11 +15,14 @@ type BookChunk struct {
 
 // PDFParser handles extracting text from PDF files
 type PDFParser interface {
-	// ParsePDF extracts text from a PDF and splits it into chunks
+	// ParsePDF extracts text from a PDF file and splits it into chunks
 	ParsePDF(ctx context.Context, pdfPath string, chunkSize int) ([]BookChunk, error)
-	
-	// GetChunk retrieves a specific chunk from a parsed book
-	GetChunk(ctx context.Context, bookID string, chunkNumber int) (*BookChunk, error)
+}
+
+// BlobStorage handles uploading and retrieving files from cloud storage
+type BlobStorage interface {
+	// Upload stores a file and returns its URL
+	Upload(ctx context.Context, blobName string, reader io.Reader) (string, error)
 }
 
 // AntiSpoilerGuard ensures the AI doesn't reveal future content

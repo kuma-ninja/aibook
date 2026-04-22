@@ -127,6 +127,18 @@ func (d *DiscordAdapter) onDiscordMessage(s *discordgo.Session, m *discordgo.Mes
 		IsCommand: strings.HasPrefix(m.Content, "!") || strings.HasPrefix(m.Content, "/"),
 	}
 
+	for _, a := range m.Attachments {
+		if strings.HasSuffix(strings.ToLower(a.Filename), ".pdf") {
+			msg.FileUpload = &FileUpload{
+				Filename: a.Filename,
+				URL:      a.URL,
+				MimeType: "application/pdf",
+				Size:     int64(a.Size),
+			}
+			break
+		}
+	}
+
 	// Call the registered handler
 	handler(msg)
 }

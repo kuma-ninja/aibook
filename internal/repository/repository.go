@@ -20,9 +20,17 @@ type Book struct {
 	ID          string
 	Title       string
 	Author      string
-	PDFPath     string
+	BlobURL     string    // URL of the PDF in Azure Blob Storage
 	TotalChunks int       // Total number of text chunks
 	CreatedAt   time.Time
+}
+
+// BookChunk represents a pre-processed text chunk stored in the database
+type BookChunk struct {
+	ID          string
+	BookID      string
+	ChunkNumber int
+	Text        string
 }
 
 // ReadingProgress represents how far a user has read
@@ -105,6 +113,21 @@ type ProgressRepository interface {
 
 	// Delete removes a progress record
 	Delete(ctx context.Context, id string) error
+}
+
+// ChunkRepository handles pre-processed book chunk persistence
+type ChunkRepository interface {
+	// CreateBatch inserts all chunks for a book in a single transaction
+	CreateBatch(ctx context.Context, chunks []*BookChunk) error
+
+	// GetByBookAndNumber retrieves a specific chunk
+	GetByBookAndNumber(ctx context.Context, bookID string, chunkNumber int) (*BookChunk, error)
+
+	// GetByBookAndNumbers retrieves multiple chunks by their numbers, ordered by chunk_number ASC
+	GetByBookAndNumbers(ctx context.Context, bookID string, chunkNumbers []int) ([]*BookChunk, error)
+
+	// CountByBook returns the total number of chunks stored for a book
+	CountByBook(ctx context.Context, bookID string) (int, error)
 }
 
 // MessageRepository handles sent message history

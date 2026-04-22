@@ -1,0 +1,94 @@
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: aibook-azurite
+    command: azurite-blob --blobHost 0.0.0.0
+    ports:
+      - "10000:10000"
+    volumes:
+      - azurite_data:/data
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: aibook-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: aibook-ollama-pull
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["ollama", "pull", "llama3.2:3b"]
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: aibook-postgres
+    environment:
+      POSTGRES_DB: aibook
+      POSTGRES_USER: aibook
+      POSTGRES_PASSWORD: aibook
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aibook -d aibook"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aibook-bot
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      azurite:
+        condition: service_started
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
+      # AI backend: Ollama (local) or Azure OpenAI (set AZURE_OPENAI_ENDPOINT to switch)
+      - OLLAMA_HOST=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2:3b}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - AZURE_OPENAI_KEY=${AZURE_OPENAI_KEY:-}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT:-gpt-4o-mini}
+      - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-2024-02-01}
+      # Database
+      - DATABASE_URL=postgres://aibook:aibook@postgres:5432/aibook?sslmode=disable
+      - AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+      - AZURE_STORAGE_CONTAINER=books
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - DEFAULT_CHUNK_SIZE=${DEFAULT_CHUNK_SIZE:-500}
+      - DEFAULT_READING_SPEED=${DEFAULT_READING_SPEED:-1}
+      - MAX_CONCURRENT_READINGS=${MAX_CONCURRENT_READINGS:-100}
+    volumes:
+      - ./books:/app/books
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+  postgres_data:
+  azurite_data:

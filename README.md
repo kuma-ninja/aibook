@@ -14,7 +14,7 @@ A WhatsApp/Telegram/Discord bot that progressively sends book content and answer
 
 - Go 1.21+
 - Ollama with Llama 3.2 model
-- SQLite3
+- PostgreSQL 16+
 
 ## Setup
 

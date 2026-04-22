@@ -14,12 +14,22 @@ type Config struct {
 	// Telegram configuration
 	TelegramBotToken string
 
-	// Ollama configuration
+	// Ollama configuration (used when AZURE_OPENAI_ENDPOINT is not set)
 	OllamaHost  string
 	OllamaModel string
 
-	// Database configuration
-	DatabasePath string
+	// Azure AI Foundry / Azure OpenAI configuration (takes priority over Ollama)
+	AzureOpenAIEndpoint   string
+	AzureOpenAIKey        string
+	AzureOpenAIDeployment string
+	AzureOpenAIAPIVersion string
+
+	// Database configuration (PostgreSQL)
+	DatabaseURL string
+
+	// Azure Blob Storage (optional — skipped if empty)
+	AzureStorageConnectionString string
+	AzureStorageContainer        string
 
 	// Application configuration
 	Environment string
@@ -29,6 +39,7 @@ type Config struct {
 	DefaultChunkSize      int // Characters per chunk
 	DefaultReadingSpeed   int // Messages per minute
 	MaxConcurrentReadings int // Max users reading simultaneously
+	ContextWindowChunks   int // Max chunks to include in AI context window
 }
 
 // LoadConfig loads configuration from environment variables
@@ -38,17 +49,31 @@ func LoadConfig() (*Config, error) {
 		TelegramBotToken:      getEnv("TELEGRAM_BOT_TOKEN", ""),
 		OllamaHost:            getEnv("OLLAMA_HOST", "http://localhost:11434"),
 		OllamaModel:           getEnv("OLLAMA_MODEL", "llama3.2:3b"),
-		DatabasePath:          getEnv("DATABASE_PATH", "./data/aibook.db"),
+		AzureOpenAIEndpoint:   getEnv("AZURE_OPENAI_ENDPOINT", ""),
+		AzureOpenAIKey:        getEnv("AZURE_OPENAI_KEY", ""),
+		AzureOpenAIDeployment: getEnv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-mini"),
+		AzureOpenAIAPIVersion: getEnv("AZURE_OPENAI_API_VERSION", "2024-02-01"),
+		DatabaseURL:                  getEnv("DATABASE_URL", ""),
+		AzureStorageConnectionString: getEnv("AZURE_STORAGE_CONNECTION_STRING", ""),
+		AzureStorageContainer:        getEnv("AZURE_STORAGE_CONTAINER", "books"),
 		Environment:           getEnv("ENVIRONMENT", "development"),
 		LogLevel:              getEnv("LOG_LEVEL", "info"),
 		DefaultChunkSize:      getEnvAsInt("DEFAULT_CHUNK_SIZE", 500),
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
+		ContextWindowChunks:   getEnvAsInt("CONTEXT_WINDOW_CHUNKS", 50),
 	}
 
-	// At least one bot token is required
 	if cfg.DiscordBotToken == "" && cfg.TelegramBotToken == "" {
 		return nil, fmt.Errorf("at least one bot token is required (DISCORD_BOT_TOKEN or TELEGRAM_BOT_TOKEN)")
+	}
+
+	if cfg.DatabaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if cfg.AzureOpenAIEndpoint == "" && cfg.OllamaHost == "" {
+		return nil, fmt.Errorf("either AZURE_OPENAI_ENDPOINT or OLLAMA_HOST must be set")
 	}
 
 	return cfg, nil

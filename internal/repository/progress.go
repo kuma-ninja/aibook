@@ -9,18 +9,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// SQLiteProgressRepository implements ProgressRepository using SQLite
-type SQLiteProgressRepository struct {
+// PostgresProgressRepository implements ProgressRepository using PostgreSQL
+type PostgresProgressRepository struct {
 	db *sql.DB
 }
 
 // NewProgressRepository creates a new progress repository
-func NewProgressRepository(db *sql.DB) *SQLiteProgressRepository {
-	return &SQLiteProgressRepository{db: db}
+func NewProgressRepository(db *sql.DB) *PostgresProgressRepository {
+	return &PostgresProgressRepository{db: db}
 }
 
 // Create creates a new reading progress record
-func (r *SQLiteProgressRepository) Create(ctx context.Context, progress *ReadingProgress) error {
+func (r *PostgresProgressRepository) Create(ctx context.Context, progress *ReadingProgress) error {
 	if progress.ID == "" {
 		progress.ID = uuid.New().String()
 	}
@@ -28,7 +28,7 @@ func (r *SQLiteProgressRepository) Create(ctx context.Context, progress *Reading
 	query := `
 		INSERT INTO reading_progress
 		(id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
@@ -50,11 +50,11 @@ func (r *SQLiteProgressRepository) Create(ctx context.Context, progress *Reading
 }
 
 // GetByUserAndBook retrieves progress for a specific user and book
-func (r *SQLiteProgressRepository) GetByUserAndBook(ctx context.Context, userID, bookID string) (*ReadingProgress, error) {
+func (r *PostgresProgressRepository) GetByUserAndBook(ctx context.Context, userID, bookID string) (*ReadingProgress, error) {
 	query := `
 		SELECT id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused
 		FROM reading_progress
-		WHERE user_id = ? AND book_id = ?
+		WHERE user_id = $1 AND book_id = $2
 	`
 
 	progress := &ReadingProgress{}
@@ -89,11 +89,11 @@ func (r *SQLiteProgressRepository) GetByUserAndBook(ctx context.Context, userID,
 }
 
 // Update updates reading progress
-func (r *SQLiteProgressRepository) Update(ctx context.Context, progress *ReadingProgress) error {
+func (r *PostgresProgressRepository) Update(ctx context.Context, progress *ReadingProgress) error {
 	query := `
 		UPDATE reading_progress
-		SET current_chunk = ?, last_sent_at = ?, completed_at = ?, reading_speed = ?, is_paused = ?
-		WHERE id = ?
+		SET current_chunk = $1, last_sent_at = $2, completed_at = $3, reading_speed = $4, is_paused = $5
+		WHERE id = $6
 	`
 
 	result, err := r.db.ExecContext(ctx, query,
@@ -122,11 +122,11 @@ func (r *SQLiteProgressRepository) Update(ctx context.Context, progress *Reading
 }
 
 // GetActiveReadings retrieves all non-paused, non-completed reading sessions
-func (r *SQLiteProgressRepository) GetActiveReadings(ctx context.Context) ([]*ReadingProgress, error) {
+func (r *PostgresProgressRepository) GetActiveReadings(ctx context.Context) ([]*ReadingProgress, error) {
 	query := `
 		SELECT id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused
 		FROM reading_progress
-		WHERE is_paused = 0 AND completed_at IS NULL
+		WHERE is_paused = FALSE AND completed_at IS NULL
 		ORDER BY last_sent_at ASC
 	`
 
@@ -136,48 +136,15 @@ func (r *SQLiteProgressRepository) GetActiveReadings(ctx context.Context) ([]*Re
 	}
 	defer rows.Close()
 
-	progressList := []*ReadingProgress{}
-	for rows.Next() {
-		progress := &ReadingProgress{}
-		var lastSentAt, completedAt sql.NullTime
-
-		err := rows.Scan(
-			&progress.ID,
-			&progress.UserID,
-			&progress.BookID,
-			&progress.CurrentChunk,
-			&lastSentAt,
-			&completedAt,
-			&progress.ReadingSpeed,
-			&progress.IsPaused,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to scan progress: %w", err)
-		}
-
-		if lastSentAt.Valid {
-			progress.LastSentAt = lastSentAt.Time
-		}
-		if completedAt.Valid {
-			progress.CompletedAt = &completedAt.Time
-		}
-
-		progressList = append(progressList, progress)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating progress: %w", err)
-	}
-
-	return progressList, nil
+	return scanProgressRows(rows)
 }
 
 // GetActiveReadingsByUser retrieves all active reading sessions for a specific user
-func (r *SQLiteProgressRepository) GetActiveReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error) {
+func (r *PostgresProgressRepository) GetActiveReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error) {
 	query := `
 		SELECT id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused
 		FROM reading_progress
-		WHERE user_id = ? AND is_paused = 0 AND completed_at IS NULL
+		WHERE user_id = $1 AND is_paused = FALSE AND completed_at IS NULL
 		ORDER BY last_sent_at ASC
 	`
 
@@ -187,48 +154,15 @@ func (r *SQLiteProgressRepository) GetActiveReadingsByUser(ctx context.Context, 
 	}
 	defer rows.Close()
 
-	progressList := []*ReadingProgress{}
-	for rows.Next() {
-		progress := &ReadingProgress{}
-		var lastSentAt, completedAt sql.NullTime
-
-		err := rows.Scan(
-			&progress.ID,
-			&progress.UserID,
-			&progress.BookID,
-			&progress.CurrentChunk,
-			&lastSentAt,
-			&completedAt,
-			&progress.ReadingSpeed,
-			&progress.IsPaused,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to scan progress: %w", err)
-		}
-
-		if lastSentAt.Valid {
-			progress.LastSentAt = lastSentAt.Time
-		}
-		if completedAt.Valid {
-			progress.CompletedAt = &completedAt.Time
-		}
-
-		progressList = append(progressList, progress)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating progress: %w", err)
-	}
-
-	return progressList, nil
+	return scanProgressRows(rows)
 }
 
 // GetPausedReadingsByUser retrieves all paused reading sessions for a specific user
-func (r *SQLiteProgressRepository) GetPausedReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error) {
+func (r *PostgresProgressRepository) GetPausedReadingsByUser(ctx context.Context, userID string) ([]*ReadingProgress, error) {
 	query := `
 		SELECT id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused
 		FROM reading_progress
-		WHERE user_id = ? AND is_paused = 1 AND completed_at IS NULL
+		WHERE user_id = $1 AND is_paused = TRUE AND completed_at IS NULL
 		ORDER BY last_sent_at DESC
 	`
 
@@ -238,45 +172,12 @@ func (r *SQLiteProgressRepository) GetPausedReadingsByUser(ctx context.Context, 
 	}
 	defer rows.Close()
 
-	progressList := []*ReadingProgress{}
-	for rows.Next() {
-		progress := &ReadingProgress{}
-		var lastSentAt, completedAt sql.NullTime
-
-		err := rows.Scan(
-			&progress.ID,
-			&progress.UserID,
-			&progress.BookID,
-			&progress.CurrentChunk,
-			&lastSentAt,
-			&completedAt,
-			&progress.ReadingSpeed,
-			&progress.IsPaused,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to scan progress: %w", err)
-		}
-
-		if lastSentAt.Valid {
-			progress.LastSentAt = lastSentAt.Time
-		}
-		if completedAt.Valid {
-			progress.CompletedAt = &completedAt.Time
-		}
-
-		progressList = append(progressList, progress)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating progress: %w", err)
-	}
-
-	return progressList, nil
+	return scanProgressRows(rows)
 }
 
 // Delete removes a progress record
-func (r *SQLiteProgressRepository) Delete(ctx context.Context, id string) error {
-	query := `DELETE FROM reading_progress WHERE id = ?`
+func (r *PostgresProgressRepository) Delete(ctx context.Context, id string) error {
+	query := `DELETE FROM reading_progress WHERE id = $1`
 
 	result, err := r.db.ExecContext(ctx, query, id)
 	if err != nil {
@@ -293,6 +194,43 @@ func (r *SQLiteProgressRepository) Delete(ctx context.Context, id string) error 
 	}
 
 	return nil
+}
+
+func scanProgressRows(rows *sql.Rows) ([]*ReadingProgress, error) {
+	progressList := []*ReadingProgress{}
+	for rows.Next() {
+		progress := &ReadingProgress{}
+		var lastSentAt, completedAt sql.NullTime
+
+		err := rows.Scan(
+			&progress.ID,
+			&progress.UserID,
+			&progress.BookID,
+			&progress.CurrentChunk,
+			&lastSentAt,
+			&completedAt,
+			&progress.ReadingSpeed,
+			&progress.IsPaused,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan progress: %w", err)
+		}
+
+		if lastSentAt.Valid {
+			progress.LastSentAt = lastSentAt.Time
+		}
+		if completedAt.Valid {
+			progress.CompletedAt = &completedAt.Time
+		}
+
+		progressList = append(progressList, progress)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating progress: %w", err)
+	}
+
+	return progressList, nil
 }
 
 // timeToNullTime converts time.Time to sql.NullTime

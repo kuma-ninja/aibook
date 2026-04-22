@@ -4,42 +4,34 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
-	"os"
-	"path/filepath"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "github.com/lib/pq"
 )
 
-// Embed the migration file at compile time
+// Embed migration files at compile time
 //go:embed migrations/001_initial.sql
-var initialMigration string
+var migration001 string
+
+//go:embed migrations/002_chunks.sql
+var migration002 string
 
 // DB wraps the sql.DB connection
 type DB struct {
 	*sql.DB
 }
 
-// New creates a new database connection and runs migrations
-func New(dbPath string) (*DB, error) {
-	// Ensure the directory exists
-	dir := filepath.Dir(dbPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create database directory: %w", err)
-	}
-
-	// Open database connection
-	sqlDB, err := sql.Open("sqlite3", dbPath)
+// New creates a new PostgreSQL database connection and runs migrations
+func New(connStr string) (*DB, error) {
+	sqlDB, err := sql.Open("postgres", connStr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	// Configure connection pool
-	sqlDB.SetMaxOpenConns(1) // SQLite works best with single connection
-	sqlDB.SetMaxIdleConns(1)
+	sqlDB.SetMaxOpenConns(10)
+	sqlDB.SetMaxIdleConns(5)
 
 	db := &DB{DB: sqlDB}
 
-	// Run migrations
 	if err := db.migrate(); err != nil {
 		sqlDB.Close()
 		return nil, fmt.Errorf("failed to run migrations: %w", err)
@@ -48,13 +40,31 @@ func New(dbPath string) (*DB, error) {
 	return db, nil
 }
 
-// migrate runs database migrations using embedded SQL
+// migrate runs database migrations using embedded SQL files.
+//
+// LIMITATIONS (STAB-03):
+// The migration system is simple and has no version tracking (no schema_migrations table).
+// Each migration file is executed on every application startup. This is safe because:
+//   - All statements use IF NOT EXISTS / IF EXISTS guards
+//   - Migrations are additive-only (CREATE TABLE, ADD COLUMN, CREATE INDEX)
+//
+// SAFE MODIFICATIONS:
+//   - Adding new tables: CREATE TABLE IF NOT EXISTS in a new 00N_name.sql file
+//   - Adding new columns: ALTER TABLE ADD COLUMN IF NOT EXISTS
+//   - Adding new indexes: CREATE INDEX IF NOT EXISTS
+//   - Remember to embed the new file and add it to the migrate() function
+//
+// UNSAFE MODIFICATIONS (require migration system upgrade first):
+//   - Column renames, type changes, or drops — these would re-execute on every startup
+//   - Data migrations — no guarantee of single-execution without version tracking
+//   - If destructive migrations are needed, add a schema_migrations table first
 func (db *DB) migrate() error {
-	// Execute the embedded migration
-	if _, err := db.Exec(initialMigration); err != nil {
-		return fmt.Errorf("failed to execute migration: %w", err)
+	if _, err := db.Exec(migration001); err != nil {
+		return fmt.Errorf("failed to execute migration 001: %w", err)
 	}
-
+	if _, err := db.Exec(migration002); err != nil {
+		return fmt.Errorf("failed to execute migration 002: %w", err)
+	}
 	return nil
 }
 

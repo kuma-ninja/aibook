@@ -4,62 +4,75 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
+
+	"github.com/kuma-ninja/aibook/internal/repository"
 )
 
-// MessageRepo interface for ContextBuilder
-type MessageRepo interface {
-	GetByUserAndBook(ctx context.Context, userID, bookID string, limit int) ([]*SentMessage, error)
-	GetChunksReadByUser(ctx context.Context, userID, bookID string) ([]int, error)
-}
+// DefaultContextWindowChunks is the default number of recent chunks to include in AI context.
+const DefaultContextWindowChunks = 50
 
-// SentMessage represents a sent message (duplicated here to avoid circular dependency)
-type SentMessage struct {
-	ID          string
-	UserID      string
-	BookID      string
-	ChunkNumber int
-	MessageText string
-	SentAt      time.Time
-}
-
-// ContextBuilderService implements ContextBuilder interface
+// ContextBuilderService implements ContextBuilder interface.
+// Uses reading_progress + book_chunks instead of sent_messages (PERF-01, PERF-03, D-02, D-06).
 type ContextBuilderService struct {
-	messageRepo MessageRepo
-	pdfParser   PDFParser
+	progressRepo repository.ProgressRepository
+	chunkRepo    repository.ChunkRepository
+	windowSize   int
 }
 
-// NewContextBuilder creates a new context builder
-func NewContextBuilder(messageRepo MessageRepo, pdfParser PDFParser) *ContextBuilderService {
+// NewContextBuilder creates a new context builder with sliding window.
+// windowSize controls how many recent chunks are included in context (D-03).
+func NewContextBuilder(progressRepo repository.ProgressRepository, chunkRepo repository.ChunkRepository, windowSize int) *ContextBuilderService {
+	if windowSize <= 0 {
+		windowSize = DefaultContextWindowChunks
+	}
 	return &ContextBuilderService{
-		messageRepo: messageRepo,
-		pdfParser:   pdfParser,
+		progressRepo: progressRepo,
+		chunkRepo:    chunkRepo,
+		windowSize:   windowSize,
 	}
 }
 
-// BuildContext creates the context string to send to the AI
-// It includes only the chunks the user has already read
+// BuildContext creates the context string for the AI using a sliding window
+// over book_chunks. Only the last N chunks (up to windowSize) that the user
+// has already read are included (D-01, D-02).
 func (c *ContextBuilderService) BuildContext(ctx context.Context, userID, bookID string) (string, error) {
-	// Get all messages sent to the user for this book
-	messages, err := c.messageRepo.GetByUserAndBook(ctx, userID, bookID, 1000)
+	// Get user's current reading position
+	progress, err := c.progressRepo.GetByUserAndBook(ctx, userID, bookID)
 	if err != nil {
-		return "", fmt.Errorf("failed to get user messages: %w", err)
+		// No reading progress = user hasn't started this book
+		return "", nil
 	}
 
-	if len(messages) == 0 {
-		return "", nil // User hasn't read anything yet
+	if progress.CurrentChunk <= 0 {
+		return "", nil // User hasn't read any chunks yet
 	}
 
-	// Build context from messages
-	// Messages are ordered by chunk_number DESC, so we need to reverse
-	var contextBuilder strings.Builder
-	
-	// Reverse the messages to get chronological order
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
-		contextBuilder.WriteString(msg.MessageText)
-		contextBuilder.WriteString("\n\n")
+	// Compute sliding window: last N chunks before current position (D-01)
+	startChunk := progress.CurrentChunk - c.windowSize
+	if startChunk < 0 {
+		startChunk = 0
+	}
+	chunkNumbers := make([]int, 0, progress.CurrentChunk-startChunk)
+	for i := startChunk; i < progress.CurrentChunk; i++ {
+		chunkNumbers = append(chunkNumbers, i)
 	}
 
-	return strings.TrimSpace(contextBuilder.String()), nil
+	// Fetch chunk content from book_chunks table (D-02, D-06)
+	chunks, err := c.chunkRepo.GetByBookAndNumbers(ctx, bookID, chunkNumbers)
+	if err != nil {
+		return "", fmt.Errorf("failed to get chunk content: %w", err)
+	}
+
+	if len(chunks) == 0 {
+		return "", nil
+	}
+
+	// Concatenate chunk text in order (chunks already sorted by chunk_number ASC)
+	var builder strings.Builder
+	for _, chunk := range chunks {
+		builder.WriteString(chunk.Text)
+		builder.WriteString("\n\n")
+	}
+
+	return strings.TrimSpace(builder.String()), nil
 }

@@ -9,29 +9,29 @@ import (
 	"github.com/google/uuid"
 )
 
-// SQLiteUserRepository implements UserRepository using SQLite
-type SQLiteUserRepository struct {
+// PostgresUserRepository implements UserRepository using PostgreSQL
+type PostgresUserRepository struct {
 	db *sql.DB
 }
 
 // NewUserRepository creates a new user repository
-func NewUserRepository(db *sql.DB) *SQLiteUserRepository {
-	return &SQLiteUserRepository{db: db}
+func NewUserRepository(db *sql.DB) *PostgresUserRepository {
+	return &PostgresUserRepository{db: db}
 }
 
 // Create creates a new user
-func (r *SQLiteUserRepository) Create(ctx context.Context, user *User) error {
+func (r *PostgresUserRepository) Create(ctx context.Context, user *User) error {
 	if user.ID == "" {
 		user.ID = uuid.New().String()
 	}
-	
+
 	now := time.Now()
 	user.CreatedAt = now
 	user.UpdatedAt = now
 
 	query := `
 		INSERT INTO users (id, chat_id, platform, username, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
@@ -51,11 +51,11 @@ func (r *SQLiteUserRepository) Create(ctx context.Context, user *User) error {
 }
 
 // GetByID retrieves a user by their ID
-func (r *SQLiteUserRepository) GetByID(ctx context.Context, id string) (*User, error) {
+func (r *PostgresUserRepository) GetByID(ctx context.Context, id string) (*User, error) {
 	query := `
 		SELECT id, chat_id, platform, username, created_at, updated_at
 		FROM users
-		WHERE id = ?
+		WHERE id = $1
 	`
 
 	user := &User{}
@@ -79,11 +79,11 @@ func (r *SQLiteUserRepository) GetByID(ctx context.Context, id string) (*User, e
 }
 
 // GetByChatID retrieves a user by their chat ID and platform
-func (r *SQLiteUserRepository) GetByChatID(ctx context.Context, chatID, platform string) (*User, error) {
+func (r *PostgresUserRepository) GetByChatID(ctx context.Context, chatID, platform string) (*User, error) {
 	query := `
 		SELECT id, chat_id, platform, username, created_at, updated_at
 		FROM users
-		WHERE chat_id = ? AND platform = ?
+		WHERE chat_id = $1 AND platform = $2
 	`
 
 	user := &User{}
@@ -107,13 +107,13 @@ func (r *SQLiteUserRepository) GetByChatID(ctx context.Context, chatID, platform
 }
 
 // Update updates an existing user
-func (r *SQLiteUserRepository) Update(ctx context.Context, user *User) error {
+func (r *PostgresUserRepository) Update(ctx context.Context, user *User) error {
 	user.UpdatedAt = time.Now()
 
 	query := `
 		UPDATE users
-		SET chat_id = ?, platform = ?, username = ?, updated_at = ?
-		WHERE id = ?
+		SET chat_id = $1, platform = $2, username = $3, updated_at = $4
+		WHERE id = $5
 	`
 
 	result, err := r.db.ExecContext(ctx, query,
@@ -141,8 +141,8 @@ func (r *SQLiteUserRepository) Update(ctx context.Context, user *User) error {
 }
 
 // Delete removes a user
-func (r *SQLiteUserRepository) Delete(ctx context.Context, id string) error {
-	query := `DELETE FROM users WHERE id = ?`
+func (r *PostgresUserRepository) Delete(ctx context.Context, id string) error {
+	query := `DELETE FROM users WHERE id = $1`
 
 	result, err := r.db.ExecContext(ctx, query, id)
 	if err != nil {
