@@ -25,7 +25,7 @@ Full details: [milestones/v1.1-ROADMAP.md](milestones/v1.1-ROADMAP.md)
 
 **Milestone Goal:** Remove the committed binary, add CI/CD pipelines with GitHub Actions, add health check endpoint, and automate Azure Container Apps deployment on merge to main.
 
-- [ ] **Phase 7: Repo Cleanup & Deploy Structure** — Remove binary, reorganize deploy/, document secrets (1 plan)
+- [x] **Phase 7: Repo Cleanup & Deploy Structure** — Remove binary, reorganize deploy/, document secrets (1 plan) (completed 2026-04-22)
 - [ ] **Phase 8: CI Pipeline & Health Endpoint** — GitHub Actions CI on PRs + HTTP health check in bot
 - [ ] **Phase 9: CD Pipeline & Production Deploy** — Auto-deploy to Azure Container Apps on merge to main
 
@@ -35,10 +35,10 @@ Full details: [milestones/v1.1-ROADMAP.md](milestones/v1.1-ROADMAP.md)
 **Goal**: Repository is clean of build artifacts and deploy/ is organized for automated CI/CD
 **Depends on**: Phase 6 (v1.1 complete)
 **Requirements**: CLEAN-01, CLEAN-02, DEPLOY-01, DEPLOY-02
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 07-01-PLAN.md — Binary cleanup, infra restructure (.github/infra/), README secrets documentation
+- [x] 07-01-PLAN.md — Binary cleanup, infra restructure (.github/infra/), README secrets documentation
 
 **Success Criteria** (what must be TRUE):
   1. The `bot` binary no longer exists in tracked files or git history (verified via `git log --all -- bot`)
@@ -78,6 +78,6 @@ Plans:
 | 4. Orchestrator Refactor | v1.1 | 1/1 | Complete | 2026-04-22 |
 | 5. Performance | v1.1 | 2/2 | Complete | 2026-04-22 |
 | 6. Test Coverage | v1.1 | 5/5 | Complete | 2026-04-22 |
-| 7. Repo Cleanup & Deploy Structure | v1.2 | 0/1 | Planned | - |
+| 7. Repo Cleanup & Deploy Structure | v1.2 | 1/1 | Complete   | 2026-04-22 |
 | 8. CI Pipeline & Health Endpoint | v1.2 | 0/? | Not started | - |
 | 9. CD Pipeline & Production Deploy | v1.2 | 0/? | Not started | - |
