@@ -58,7 +58,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 08-01-PLAN.md — Health endpoint (/healthz) with DB connectivity check + Dockerfile EXPOSE
+- [x] 08-01-PLAN.md — Health endpoint (/healthz) with DB connectivity check + Dockerfile EXPOSE
 - [x] 08-02-PLAN.md — GitHub Actions CI workflow (build, test, lint) + golangci-lint config + branch protection docs
 
 ### Phase 9: CD Pipeline & Production Deploy

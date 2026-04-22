@@ -19,8 +19,8 @@
 
 ### Health
 
-- [ ] **HEALTH-01**: Bot exposes HTTP health check endpoint (/healthz)
-- [ ] **HEALTH-02**: Health check verifies database connectivity
+- [x] **HEALTH-01**: Bot exposes HTTP health check endpoint (/healthz)
+- [x] **HEALTH-02**: Health check verifies database connectivity
 - [ ] **HEALTH-03**: Container Apps configured to use health probe
 
 ### CD Pipeline
@@ -61,8 +61,8 @@
 | CI-02 | Phase 8 | Complete |
 | CI-03 | Phase 8 | Complete |
 | CI-04 | Phase 8 | Complete |
-| HEALTH-01 | Phase 8 | Pending |
-| HEALTH-02 | Phase 8 | Pending |
+| HEALTH-01 | Phase 8 | Complete |
+| HEALTH-02 | Phase 8 | Complete |
 | HEALTH-03 | Phase 9 | Pending |
 | CD-01 | Phase 9 | Pending |
 | CD-02 | Phase 9 | Pending |
