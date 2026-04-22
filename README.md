@@ -72,6 +72,19 @@ Before the CD pipeline can deploy, you must complete these steps in the Azure po
 
 3. **⚠️ Resource Group** — The CD pipeline creates this automatically via Bicep, but you need an Azure subscription with Contributor access.
 
+### ⚠️ Branch Protection (Manual Setup Required)
+
+After the CI workflow runs successfully on at least one PR, configure branch protection to enforce CI checks:
+
+1. **⚠️ Required Status Checks** — Go to **Settings → Branches → Add branch protection rule**:
+   - Branch name pattern: `main`
+   - ✅ Check "Require status checks to pass before merging"
+   - Search for and select the **"Build, Test & Lint"** status check (this is the CI job name)
+   - ✅ Check "Require branches to be up to date before merging"
+   - Click "Create" to save the rule
+
+> **Note:** The status check won't appear in the search until the CI workflow has run at least once. Push a test PR first, then configure this rule.
+
 ### Infrastructure
 
 The Azure infrastructure is defined in [`.github/infra/main.bicep`](.github/infra/main.bicep) and provisions:
