@@ -16,6 +16,11 @@ import (
 
 const graphAPIBaseURL = "https://graph.facebook.com/v21.0"
 
+// dedupEntry stores the timestamp when a message ID was first seen (for TTL cleanup)
+type dedupEntry struct {
+	seen time.Time
+}
+
 // WhatsAppAdapter implements MessagingClient for WhatsApp Cloud API
 type WhatsAppAdapter struct {
 	accessToken   string
@@ -25,6 +30,9 @@ type WhatsAppAdapter struct {
 	apiBaseURL    string // injectable for tests; empty = use graphAPIBaseURL constant
 	handler       func(msg IncomingMessage)
 	mu            sync.RWMutex
+	connected     bool          // lifecycle flag for Connect/Disconnect safety
+	seenMessages  sync.Map      // dedup: WhatsApp message ID → dedupEntry (D-05)
+	stopCh        chan struct{} // signals cleanupDedup goroutine to exit (D-08)
 }
 
 // Compile-time interface check per CFG-02
@@ -57,13 +65,32 @@ func (wa *WhatsAppAdapter) OnMessage(handler func(msg IncomingMessage)) {
 	wa.handler = handler
 }
 
-// Connect is a no-op for webhook-driven adapter (per D-09)
+// Connect starts the dedup cleanup goroutine (D-08)
 func (wa *WhatsAppAdapter) Connect(ctx context.Context) error {
+	wa.mu.Lock()
+	defer wa.mu.Unlock()
+
+	if wa.connected {
+		return fmt.Errorf("already connected")
+	}
+
+	wa.stopCh = make(chan struct{})
+	go wa.cleanupDedup()
+	wa.connected = true
 	return nil
 }
 
-// Disconnect is a no-op — no persistent connections to tear down (per D-10)
+// Disconnect stops the dedup cleanup goroutine via stopCh (D-08)
 func (wa *WhatsAppAdapter) Disconnect(ctx context.Context) error {
+	wa.mu.Lock()
+	defer wa.mu.Unlock()
+
+	if !wa.connected {
+		return fmt.Errorf("not connected")
+	}
+
+	close(wa.stopCh)
+	wa.connected = false
 	return nil
 }
 
@@ -203,6 +230,12 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 					continue // Phase 10 only handles text messages
 				}
 
+				// Dedup check: drop duplicate webhook deliveries (MSG-04, D-05, D-07)
+				if _, loaded := wa.seenMessages.LoadOrStore(msg.ID, dedupEntry{seen: time.Now()}); loaded {
+					log.Printf("🔇 Duplicate WhatsApp message %s dropped", msg.ID)
+					continue
+				}
+
 				timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)
 
 				incomingMsg := IncomingMessage{
@@ -221,8 +254,42 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 
 				if handler != nil {
 					handler(incomingMsg)
+
+					// Fire-and-forget read receipt (MSG-03, D-09, D-10, D-11)
+					go func(msgID string) {
+						readPayload := graphAPIReadRequest{
+							MessagingProduct: "whatsapp",
+							Status:           "read",
+							MessageID:        msgID,
+						}
+						if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
+							log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
+						}
+					}(msg.ID)
 				}
 			}
+		}
+	}
+}
+
+// cleanupDedup runs in background, removing dedup entries older than 5 minutes (D-06).
+// Ticks every 1 minute. Exits when stopCh is closed.
+func (wa *WhatsAppAdapter) cleanupDedup() {
+	ticker := time.NewTicker(1 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-wa.stopCh:
+			return
+		case <-ticker.C:
+			cutoff := time.Now().Add(-5 * time.Minute)
+			wa.seenMessages.Range(func(key, value interface{}) bool {
+				if entry, ok := value.(dedupEntry); ok && entry.seen.Before(cutoff) {
+					wa.seenMessages.Delete(key)
+				}
+				return true
+			})
 		}
 	}
 }
