@@ -27,7 +27,7 @@ Full details: [milestones/v1.1-ROADMAP.md](milestones/v1.1-ROADMAP.md)
 
 - [x] **Phase 7: Repo Cleanup & Deploy Structure** — Remove binary, reorganize deploy/, document secrets (1 plan) (completed 2026-04-22)
 - [ ] **Phase 8: CI Pipeline & Health Endpoint** — GitHub Actions CI on PRs + HTTP health check in bot (2 plans)
-- [ ] **Phase 9: CD Pipeline & Production Deploy** — Auto-deploy to Azure Container Apps on merge to main
+- [ ] **Phase 9: CD Pipeline & Production Deploy** — Auto-deploy to Azure Container Apps on merge to main (2 plans)
 
 ## Phase Details
 
@@ -70,7 +70,11 @@ Plans:
   2. After image push, the Container App is automatically updated to run the new image
   3. The deployment uses the existing Bicep template for infrastructure (no manual infra steps)
   4. Azure Container Apps is configured with a health probe on /healthz that gates traffic to healthy instances
-**Plans**: TBD
+**Plans**: 2 plans
+
+Plans:
+- [ ] 09-01-PLAN.md — Bicep infrastructure: ACR resource + health probe + internal ingress
+- [ ] 09-02-PLAN.md — CD workflow (build, push, deploy) + README OIDC documentation
 
 ## Progress
 

@@ -25,18 +25,8 @@ param azureOpenAIDeployment string = 'gpt-4o-mini'
 @description('Azure OpenAI API version')
 param azureOpenAIAPIVersion string = '2024-02-01'
 
-@description('Container image to deploy (e.g. myacr.azurecr.io/aibook:latest)')
-param containerImage string
-
-@description('ACR server hostname')
-param acrServer string
-
-@description('ACR username for pulling images')
-param acrUsername string
-
-@description('ACR password for pulling images')
-@secure()
-param acrPassword string
+@description('Container image to deploy (overridden by CD pipeline on each deploy)')
+param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
 @description('PostgreSQL admin password')
 @secure()
@@ -71,6 +61,18 @@ resource booksContainer 'Microsoft.Storage/storageAccounts/blobServices/containe
 }
 
 var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
+
+// ── Container Registry (ACR — stores Docker images) ─────────────────────────
+var acrName = '${appName}acr${uniqueString(resourceGroup().id)}'
+
+resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+  name: acrName
+  location: location
+  sku: { name: 'Basic' }
+  properties: {
+    adminUserEnabled: true
+  }
+}
 
 // ── Log Analytics (required by Container Apps) ──────────────────────────────
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
@@ -150,13 +152,13 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'discord-bot-token', value: discordBotToken }
         { name: 'azure-openai-key', value: azureOpenAIKey }
         { name: 'database-url', value: databaseURL }
-        { name: 'acr-password', value: acrPassword }
+        { name: 'acr-password', value: acr.listCredentials().passwords[0].value }
         { name: 'storage-connection-string', value: storageConnectionString }
       ]
       registries: [
         {
-          server: acrServer
-          username: acrUsername
+          server: acr.properties.loginServer
+          username: acr.listCredentials().username
           passwordSecretRef: 'acr-password'
         }
       ]
@@ -195,3 +197,5 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
 
 output botAppName string = botApp.name
 output postgresHost string = postgresServer.properties.fullyQualifiedDomainName
+output acrLoginServer string = acr.properties.loginServer
+output acrName string = acr.name
