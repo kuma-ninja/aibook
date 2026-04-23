@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -99,14 +102,108 @@ func TestWhatsAppAdapter_Disconnect(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// --- SendMessage / SendTyping (no-op stubs) ---
+// --- SendMessage / SendTyping ---
 
-func TestWhatsAppAdapter_SendMessage_NoOp(t *testing.T) {
-	adapter, err := NewWhatsAppAdapter("token", "phone-id", "verify-token", "app-secret")
+// createTestWhatsAppAdapter creates an adapter pointing at the given test server URL
+func createTestWhatsAppAdapter(t *testing.T, serverURL string) *WhatsAppAdapter {
+	t.Helper()
+	adapter, err := NewWhatsAppAdapter("test-token", "test-phone-id", "verify-token", "app-secret")
+	require.NoError(t, err)
+	adapter.apiBaseURL = serverURL
+	return adapter
+}
+
+func TestWhatsAppAdapter_SendMessage_Success(t *testing.T) {
+	var receivedBody map[string]interface{}
+	var receivedAuth string
+	var receivedContentType string
+	var receivedMethod string
+	var receivedPath string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedMethod = r.Method
+		receivedPath = r.URL.Path
+		receivedAuth = r.Header.Get("Authorization")
+		receivedContentType = r.Header.Get("Content-Type")
+
+		body, _ := io.ReadAll(r.Body)
+		json.Unmarshal(body, &receivedBody)
+
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"messaging_product":"whatsapp","messages":[{"id":"wamid.xxx"}]}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	err := adapter.SendMessage(context.Background(), OutgoingMessage{
+		ChatID: "15559876543",
+		Text:   "Hello from bot!",
+	})
 	require.NoError(t, err)
 
-	err = adapter.SendMessage(context.Background(), OutgoingMessage{ChatID: "123", Text: "hello"})
-	assert.NoError(t, err)
+	assert.Equal(t, "POST", receivedMethod)
+	assert.Equal(t, "/test-phone-id/messages", receivedPath)
+	assert.Equal(t, "Bearer test-token", receivedAuth)
+	assert.Equal(t, "application/json", receivedContentType)
+	assert.Equal(t, "whatsapp", receivedBody["messaging_product"])
+	assert.Equal(t, "individual", receivedBody["recipient_type"])
+	assert.Equal(t, "15559876543", receivedBody["to"])
+	assert.Equal(t, "text", receivedBody["type"])
+	textMap, ok := receivedBody["text"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "Hello from bot!", textMap["body"])
+}
+
+func TestWhatsAppAdapter_SendMessage_APIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"message":"Invalid recipient","type":"OAuthException","code":100}}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	err := adapter.SendMessage(context.Background(), OutgoingMessage{
+		ChatID: "invalid",
+		Text:   "test",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to send whatsapp message")
+	assert.Contains(t, err.Error(), "graph API error (status 400)")
+	assert.Contains(t, err.Error(), "Invalid recipient")
+}
+
+func TestWhatsAppAdapter_SendMessage_ServerError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(`{"error":{"message":"Internal error"}}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	err := adapter.SendMessage(context.Background(), OutgoingMessage{
+		ChatID: "15559876543",
+		Text:   "test",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "graph API error (status 500)")
+}
+
+func TestWhatsAppAdapter_SendMessage_Timeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Block longer than the test context timeout
+		time.Sleep(5 * time.Second)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	// Use a 100ms context to trigger timeout quickly in test (sendGraphAPI applies min of parent ctx and 10s)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	err := adapter.SendMessage(ctx, OutgoingMessage{ChatID: "123", Text: "test"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to send request")
 }
 
 func TestWhatsAppAdapter_SendTyping_NoOp(t *testing.T) {
