@@ -37,7 +37,7 @@ Full details: [milestones/v1.2-ROADMAP.md](milestones/v1.2-ROADMAP.md)
 
 **Milestone Goal:** Add WhatsApp Business Cloud API as a third messaging platform with full feature parity alongside Discord and Telegram.
 
-- [ ] **Phase 10: Webhook Infrastructure & Skeleton Adapter** - Publicly reachable webhook with Meta verification, signature validation, and skeleton MessagingClient
+- [x] **Phase 10: Webhook Infrastructure & Skeleton Adapter** - Publicly reachable webhook with Meta verification, signature validation, and skeleton MessagingClient (completed 2026-04-23)
 - [ ] **Phase 11: Text Messaging & Commands** - Full text round-trip: receive messages, dispatch commands, send replies via Graph API
 - [ ] **Phase 12: Media/PDF Upload Support** - PDF file upload via WhatsApp with 2-step media download flow
 - [ ] **Phase 13: Documentation & Setup Guide** - Meta Business account setup guide and WhatsApp configuration docs
@@ -54,10 +54,10 @@ Full details: [milestones/v1.2-ROADMAP.md](milestones/v1.2-ROADMAP.md)
   3. Bot returns 200 OK immediately on webhook receipt before processing the message payload
   4. Azure Container App accepts external traffic so Meta can deliver webhooks to the bot
   5. WhatsApp adapter starts and stops cleanly via MessagingClient Connect/Disconnect lifecycle using 4 environment variables
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 Plans:
 - [x] 10-01-PLAN.md — Config + WhatsApp adapter skeleton + HMAC signature validation + tests
-- [ ] 10-02-PLAN.md — Webhook handlers wiring + Bicep external ingress + CD pipeline + .env.example
+- [x] 10-02-PLAN.md — Webhook handlers wiring + Bicep external ingress + CD pipeline + .env.example
 
 ### Phase 11: Text Messaging & Commands
 **Goal**: Users can interact with the bot through WhatsApp using all existing commands
@@ -101,7 +101,7 @@ Plans:
 | 7. Repo Cleanup & Deploy Structure | v1.2 | 1/1 | Complete | 2026-04-22 |
 | 8. CI Pipeline & Health Endpoint | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
-| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 1/2 | In Progress|  |
+| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete   | 2026-04-23 |
 | 11. Text Messaging & Commands | v1.3 | 0/0 | Not started | - |
 | 12. Media/PDF Upload Support | v1.3 | 0/0 | Not started | - |
 | 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |

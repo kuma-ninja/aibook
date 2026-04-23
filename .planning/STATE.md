@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: WhatsApp Adapter
-status: executing
-stopped_at: Completed 10-01-PLAN.md
-last_updated: "2026-04-23T08:50:00.752Z"
+status: verifying
+stopped_at: Completed 10-02-PLAN.md
+last_updated: "2026-04-23T11:43:05.738Z"
 last_activity: 2026-04-23
 progress:
   total_phases: 4
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 2
-  completed_plans: 1
-  percent: 50
+  completed_plans: 2
+  percent: 100
 ---
 
 # Project State
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-04-23)
 
 Phase: 10 (webhook-infrastructure-skeleton-adapter) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-04-23
 
 Progress: [░░░░░░░░░░] 0%
@@ -48,6 +48,8 @@ Cleared at milestone boundary. See PROJECT.md Key Decisions table for full histo
 
 - [Phase 10]: SendMessage/SendTyping are no-op stubs per D-08 — Phase 11 adds Graph API
 - [Phase 10]: All-or-nothing WhatsApp config validation per D-13 — partial config returns error
+- [Phase 10]: Webhook /webhook registered on healthMux alongside /healthz — single HTTP server on :8080
+- [Phase 10]: WHATSAPP_PHONE_NUMBER_ID uses plain Bicep value (non-sensitive), other 3 use @secure + secretRef
 
 ### Pending Todos
 
@@ -61,6 +63,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-04-23T08:50:00.747Z
-Stopped at: Completed 10-01-PLAN.md
+Last session: 2026-04-23T11:43:05.732Z
+Stopped at: Completed 10-02-PLAN.md
 Resume file: None

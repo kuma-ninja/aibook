@@ -8,11 +8,11 @@ Add WhatsApp Business Cloud API as a third messaging platform with full feature 
 
 ### Webhook Infrastructure
 
-- [ ] **WHOOK-01**: Bot receives WhatsApp text messages via Meta webhook (POST /webhook with signature verification)
-- [ ] **WHOOK-02**: Bot completes webhook subscription verification (GET /webhook challenge-response)
+- [x] **WHOOK-01**: Bot receives WhatsApp text messages via Meta webhook (POST /webhook with signature verification)
+- [x] **WHOOK-02**: Bot completes webhook subscription verification (GET /webhook challenge-response)
 - [x] **WHOOK-03**: All incoming webhooks are verified via HMAC-SHA256 signature before processing
-- [ ] **WHOOK-04**: Azure Container App ingress changed from internal to external to receive Meta webhooks
-- [ ] **WHOOK-05**: Bot responds 200 OK immediately on webhook receipt, processes messages asynchronously
+- [x] **WHOOK-04**: Azure Container App ingress changed from internal to external to receive Meta webhooks
+- [x] **WHOOK-05**: Bot responds 200 OK immediately on webhook receipt, processes messages asynchronously
 
 ### Messaging
 
