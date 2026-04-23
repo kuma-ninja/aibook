@@ -162,6 +162,10 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
           passwordSecretRef: 'acr-password'
         }
       ]
+      ingress: {
+        external: false
+        targetPort: 8080
+      }
     }
     template: {
       containers: [
@@ -184,6 +188,18 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_STORAGE_CONTAINER', value: 'books' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'LOG_LEVEL', value: 'info' }
+          ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: {
+                port: 8080
+                path: '/healthz'
+              }
+              initialDelaySeconds: 5
+              periodSeconds: 30
+              failureThreshold: 3
+            }
           ]
         }
       ]
