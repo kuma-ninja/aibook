@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,14 +94,25 @@ func TestWhatsAppAdapter_Connect(t *testing.T) {
 
 	err = adapter.Connect(context.Background())
 	assert.NoError(t, err)
+	assert.True(t, adapter.connected)
+	assert.NotNil(t, adapter.stopCh)
+
+	// Cleanup: disconnect to stop goroutine
+	err = adapter.Disconnect(context.Background())
+	assert.NoError(t, err)
 }
 
 func TestWhatsAppAdapter_Disconnect(t *testing.T) {
 	adapter, err := NewWhatsAppAdapter("token", "phone-id", "verify-token", "app-secret")
 	require.NoError(t, err)
 
+	// Must connect first
+	err = adapter.Connect(context.Background())
+	require.NoError(t, err)
+
 	err = adapter.Disconnect(context.Background())
 	assert.NoError(t, err)
+	assert.False(t, adapter.connected)
 }
 
 // --- SendMessage / SendTyping ---
@@ -271,7 +284,13 @@ func TestWhatsAppAdapter_ValidateSignature_TamperedBody(t *testing.T) {
 // --- ProcessWebhook tests (WHOOK-01) ---
 
 func TestWhatsAppAdapter_ProcessWebhook_TextMessage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
 	adapter, _ := NewWhatsAppAdapter("token", "phone-id", "verify-token", "test-secret")
+	adapter.apiBaseURL = server.URL
 
 	var received IncomingMessage
 	adapter.OnMessage(func(msg IncomingMessage) {
@@ -442,7 +461,13 @@ func TestWhatsAppAdapter_ProcessWebhook_InvalidJSON(t *testing.T) {
 }
 
 func TestWhatsAppAdapter_ProcessWebhook_NonCommandMessage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
 	adapter, _ := NewWhatsAppAdapter("token", "phone-id", "verify-token", "test-secret")
+	adapter.apiBaseURL = server.URL
 
 	var received IncomingMessage
 	adapter.OnMessage(func(msg IncomingMessage) {
@@ -509,6 +534,193 @@ func TestWhatsAppAdapter_ProcessWebhook_StatusChangeIgnored(t *testing.T) {
 	adapter.ProcessWebhook(body)
 
 	assert.False(t, handlerCalled, "handler should not be called for status change webhooks")
+}
+
+// --- Dedup, Read Receipt, and Lifecycle tests ---
+
+// buildWebhookPayload creates a WhatsApp webhook JSON payload with the given message ID and text
+func buildWebhookPayload(t *testing.T, msgID, text string) []byte {
+	t.Helper()
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messaging_product": "whatsapp",
+							"metadata": map[string]interface{}{
+								"display_phone_number": "15551234567",
+								"phone_number_id":      "PHONE_NUMBER_ID",
+							},
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        msgID,
+									"timestamp": "1700000000",
+									"type":      "text",
+									"text":      map[string]interface{}{"body": text},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	body, err := json.Marshal(payload)
+	require.NoError(t, err)
+	return body
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_Dedup(t *testing.T) {
+	// Use a discard server so read receipt goroutine doesn't hit real API
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	var callCount atomic.Int32
+	adapter.OnMessage(func(msg IncomingMessage) {
+		callCount.Add(1)
+	})
+
+	body := buildWebhookPayload(t, "wamid.duplicate123", "!start 1")
+
+	// Process same message ID twice
+	adapter.ProcessWebhook(body)
+	adapter.ProcessWebhook(body)
+
+	assert.Equal(t, int32(1), callCount.Load(), "handler should be called exactly once for duplicate message IDs")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_DedupDifferentIDs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	var callCount atomic.Int32
+	adapter.OnMessage(func(msg IncomingMessage) {
+		callCount.Add(1)
+	})
+
+	adapter.ProcessWebhook(buildWebhookPayload(t, "wamid.first", "hello"))
+	adapter.ProcessWebhook(buildWebhookPayload(t, "wamid.second", "world"))
+
+	assert.Equal(t, int32(2), callCount.Load(), "handler should be called for each unique message ID")
+}
+
+func TestWhatsAppAdapter_DedupCleanup(t *testing.T) {
+	adapter, err := NewWhatsAppAdapter("token", "phone-id", "verify-token", "app-secret")
+	require.NoError(t, err)
+
+	// Manually store an entry that's already expired (6 minutes old)
+	adapter.seenMessages.Store("wamid.old", dedupEntry{seen: time.Now().Add(-6 * time.Minute)})
+	// And one that's fresh (1 minute old)
+	adapter.seenMessages.Store("wamid.fresh", dedupEntry{seen: time.Now().Add(-1 * time.Minute)})
+
+	// Run cleanup logic directly (simulate what the ticker does)
+	cutoff := time.Now().Add(-5 * time.Minute)
+	adapter.seenMessages.Range(func(key, value interface{}) bool {
+		if entry, ok := value.(dedupEntry); ok && entry.seen.Before(cutoff) {
+			adapter.seenMessages.Delete(key)
+		}
+		return true
+	})
+
+	// Verify: old entry deleted, fresh entry remains
+	_, oldExists := adapter.seenMessages.Load("wamid.old")
+	_, freshExists := adapter.seenMessages.Load("wamid.fresh")
+	assert.False(t, oldExists, "expired entry should be cleaned up")
+	assert.True(t, freshExists, "fresh entry should remain")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_ReadReceipt(t *testing.T) {
+	var readReceiptReceived atomic.Bool
+	var receivedMsgID string
+	var mu sync.Mutex
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var payload map[string]interface{}
+		json.Unmarshal(body, &payload)
+
+		if status, ok := payload["status"]; ok && status == "read" {
+			mu.Lock()
+			receivedMsgID = payload["message_id"].(string)
+			mu.Unlock()
+			readReceiptReceived.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	adapter.OnMessage(func(msg IncomingMessage) {
+		// handler processes message
+	})
+
+	adapter.ProcessWebhook(buildWebhookPayload(t, "wamid.readreceipt123", "hello"))
+
+	// Wait for fire-and-forget goroutine to complete (up to 2s)
+	assert.Eventually(t, func() bool {
+		return readReceiptReceived.Load()
+	}, 2*time.Second, 50*time.Millisecond, "read receipt should be sent to Graph API")
+
+	mu.Lock()
+	assert.Equal(t, "wamid.readreceipt123", receivedMsgID)
+	mu.Unlock()
+}
+
+func TestWhatsAppAdapter_ReadReceipt_FailureIgnored(t *testing.T) {
+	// Server returns 500 for read receipt — should not affect handler
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(`{"error":"internal"}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	var handlerCalled atomic.Bool
+	adapter.OnMessage(func(msg IncomingMessage) {
+		handlerCalled.Store(true)
+	})
+
+	adapter.ProcessWebhook(buildWebhookPayload(t, "wamid.failreceipt", "!status"))
+
+	assert.True(t, handlerCalled.Load(), "handler should still be called even when read receipt will fail")
+}
+
+func TestWhatsAppAdapter_Connect_AlreadyConnected(t *testing.T) {
+	adapter, err := NewWhatsAppAdapter("token", "phone-id", "verify-token", "app-secret")
+	require.NoError(t, err)
+
+	err = adapter.Connect(context.Background())
+	require.NoError(t, err)
+
+	err = adapter.Connect(context.Background())
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "already connected")
+
+	// Cleanup
+	adapter.Disconnect(context.Background())
+}
+
+func TestWhatsAppAdapter_Disconnect_NotConnected(t *testing.T) {
+	adapter, err := NewWhatsAppAdapter("token", "phone-id", "verify-token", "app-secret")
+	require.NoError(t, err)
+
+	err = adapter.Disconnect(context.Background())
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not connected")
 }
 
 // --- GetVerifyToken ---
