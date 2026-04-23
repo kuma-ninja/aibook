@@ -187,10 +187,11 @@ func TestCmdNextChunk_MultiSpeed(t *testing.T) {
 	// First chunk is sent synchronously. Wait for goroutine to complete (2s delay + margin).
 	time.Sleep(4 * time.Second)
 
-	require.True(t, len(mc.SentMessages) >= 3,
-		"expected at least 3 messages (first chunk + 'sending more' + second chunk), got %d", len(mc.SentMessages))
+	msgs := mc.GetSentMessages()
+	require.True(t, len(msgs) >= 3,
+		"expected at least 3 messages (first chunk + 'sending more' + second chunk), got %d", len(msgs))
 
-	allText := joinMessages(mc.SentMessages)
+	allText := joinMessages(msgs)
 	assert.Contains(t, allText, "First chunk")
 	assert.Contains(t, allText, "Sending")
 	assert.Contains(t, allText, "Second chunk")
