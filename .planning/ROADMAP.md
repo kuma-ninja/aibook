@@ -80,7 +80,10 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. User sends a PDF file in WhatsApp and the bot loads it as a new book available for reading
   2. Bot correctly resolves WhatsApp media IDs and downloads files using Bearer token authentication
-**Plans**: TBD
+**Plans:** 2 plans
+Plans:
+- [ ] 12-01-PLAN.md — WhatsApp media download & document message handling in ProcessWebhook
+- [ ] 12-02-PLAN.md — Orchestrator local file path support in handleFileUpload
 
 ### Phase 13: Documentation & Setup Guide
 **Goal**: A new user can set up and configure the WhatsApp adapter from documentation alone
@@ -105,6 +108,6 @@ Plans:
 | 8. CI Pipeline & Health Endpoint | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete    | 2026-04-23 |
-| 11. Text Messaging & Commands | v1.3 | 2/2 | Complete   | 2026-04-23 |
-| 12. Media/PDF Upload Support | v1.3 | 0/0 | Not started | - |
+| 11. Text Messaging & Commands | v1.3 | 2/2 | Complete    | 2026-04-23 |
+| 12. Media/PDF Upload Support | v1.3 | 0/2 | Planning | - |
 | 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |
