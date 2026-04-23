@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func setupTestDB(t *testing.T) *SQLiteUserRepository {
+func setupTestDB(t *testing.T) *PostgresUserRepository {
 	// Use in-memory database for tests
 	db, err := setupInMemoryDB()
 	require.NoError(t, err)

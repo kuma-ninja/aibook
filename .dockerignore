@@ -1,0 +1,34 @@
+# Version control
+.git
+.gitignore
+
+# Build artifacts
+bin/
+
+# Runtime data (will be volumes)
+data/
+books/*.pdf
+
+# Environment files (secrets)
+.env
+.env.local
+.env.example
+
+# IDE and OS files
+.DS_Store
+**/.DS_Store
+.vscode/
+.idea/
+
+# Documentation
+*.md
+
+# Claude/AI session files
+.claude/
+
+# Test coverage
+coverage.out
+
+# Docker files
+Dockerfile
+docker-compose.yml

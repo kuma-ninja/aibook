@@ -33,6 +33,10 @@ func (m *MockMessagingClient) OnMessage(handler func(msg adapters.IncomingMessag
 	})
 }
 
+func (m *MockMessagingClient) SendTyping(ctx context.Context, chatID string) error {
+	return nil
+}
+
 func (m *MockMessagingClient) Connect(ctx context.Context) error {
 	return nil
 }

@@ -61,12 +61,6 @@ func (p *PDFParserService) ParsePDF(ctx context.Context, pdfPath string, chunkSi
 	return chunks, nil
 }
 
-// GetChunk retrieves a specific chunk (for now, we'll implement this later with caching)
-func (p *PDFParserService) GetChunk(ctx context.Context, bookID string, chunkNumber int) (*BookChunk, error) {
-	// TODO: Implement chunk retrieval with caching
-	return nil, fmt.Errorf("not implemented yet")
-}
-
 // splitIntoChunks splits text into chunks of approximately equal size
 func (p *PDFParserService) splitIntoChunks(text string, chunkSize int) []BookChunk {
 	// Clean up text

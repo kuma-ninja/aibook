@@ -9,34 +9,34 @@ import (
 	"github.com/google/uuid"
 )
 
-// SQLiteBookRepository implements BookRepository using SQLite
-type SQLiteBookRepository struct {
+// PostgresBookRepository implements BookRepository using PostgreSQL
+type PostgresBookRepository struct {
 	db *sql.DB
 }
 
 // NewBookRepository creates a new book repository
-func NewBookRepository(db *sql.DB) *SQLiteBookRepository {
-	return &SQLiteBookRepository{db: db}
+func NewBookRepository(db *sql.DB) *PostgresBookRepository {
+	return &PostgresBookRepository{db: db}
 }
 
 // Create creates a new book record
-func (r *SQLiteBookRepository) Create(ctx context.Context, book *Book) error {
+func (r *PostgresBookRepository) Create(ctx context.Context, book *Book) error {
 	if book.ID == "" {
 		book.ID = uuid.New().String()
 	}
-	
+
 	book.CreatedAt = time.Now()
 
 	query := `
-		INSERT INTO books (id, title, author, pdf_path, total_chunks, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO books (id, title, author, blob_url, total_chunks, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
 		book.ID,
 		book.Title,
 		book.Author,
-		book.PDFPath,
+		book.BlobURL,
 		book.TotalChunks,
 		book.CreatedAt,
 	)
@@ -49,11 +49,11 @@ func (r *SQLiteBookRepository) Create(ctx context.Context, book *Book) error {
 }
 
 // GetByID retrieves a book by ID
-func (r *SQLiteBookRepository) GetByID(ctx context.Context, id string) (*Book, error) {
+func (r *PostgresBookRepository) GetByID(ctx context.Context, id string) (*Book, error) {
 	query := `
-		SELECT id, title, author, pdf_path, total_chunks, created_at
+		SELECT id, title, author, blob_url, total_chunks, created_at
 		FROM books
-		WHERE id = ?
+		WHERE id = $1
 	`
 
 	book := &Book{}
@@ -61,7 +61,7 @@ func (r *SQLiteBookRepository) GetByID(ctx context.Context, id string) (*Book, e
 		&book.ID,
 		&book.Title,
 		&book.Author,
-		&book.PDFPath,
+		&book.BlobURL,
 		&book.TotalChunks,
 		&book.CreatedAt,
 	)
@@ -77,9 +77,9 @@ func (r *SQLiteBookRepository) GetByID(ctx context.Context, id string) (*Book, e
 }
 
 // List retrieves all books
-func (r *SQLiteBookRepository) List(ctx context.Context) ([]*Book, error) {
+func (r *PostgresBookRepository) List(ctx context.Context) ([]*Book, error) {
 	query := `
-		SELECT id, title, author, pdf_path, total_chunks, created_at
+		SELECT id, title, author, blob_url, total_chunks, created_at
 		FROM books
 		ORDER BY created_at DESC
 	`
@@ -97,7 +97,7 @@ func (r *SQLiteBookRepository) List(ctx context.Context) ([]*Book, error) {
 			&book.ID,
 			&book.Title,
 			&book.Author,
-			&book.PDFPath,
+			&book.BlobURL,
 			&book.TotalChunks,
 			&book.CreatedAt,
 		)
@@ -115,17 +115,17 @@ func (r *SQLiteBookRepository) List(ctx context.Context) ([]*Book, error) {
 }
 
 // Update updates an existing book
-func (r *SQLiteBookRepository) Update(ctx context.Context, book *Book) error {
+func (r *PostgresBookRepository) Update(ctx context.Context, book *Book) error {
 	query := `
 		UPDATE books
-		SET title = ?, author = ?, pdf_path = ?, total_chunks = ?
-		WHERE id = ?
+		SET title = $1, author = $2, blob_url = $3, total_chunks = $4
+		WHERE id = $5
 	`
 
 	result, err := r.db.ExecContext(ctx, query,
 		book.Title,
 		book.Author,
-		book.PDFPath,
+		book.BlobURL,
 		book.TotalChunks,
 		book.ID,
 	)
@@ -147,8 +147,8 @@ func (r *SQLiteBookRepository) Update(ctx context.Context, book *Book) error {
 }
 
 // Delete removes a book
-func (r *SQLiteBookRepository) Delete(ctx context.Context, id string) error {
-	query := `DELETE FROM books WHERE id = ?`
+func (r *PostgresBookRepository) Delete(ctx context.Context, id string) error {
+	query := `DELETE FROM books WHERE id = $1`
 
 	result, err := r.db.ExecContext(ctx, query, id)
 	if err != nil {

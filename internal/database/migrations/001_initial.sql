@@ -4,8 +4,8 @@ CREATE TABLE IF NOT EXISTS users (
     chat_id TEXT NOT NULL,
     platform TEXT NOT NULL,
     username TEXT NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(chat_id, platform)
 );
 
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS books (
     author TEXT NOT NULL,
     pdf_path TEXT NOT NULL,
     total_chunks INTEGER NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Reading progress table
@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS reading_progress (
     user_id TEXT NOT NULL,
     book_id TEXT NOT NULL,
     current_chunk INTEGER NOT NULL DEFAULT 0,
-    last_sent_at DATETIME,
-    completed_at DATETIME,
-    reading_speed INTEGER NOT NULL DEFAULT 1, -- Number of messages to send at once
-    is_paused BOOLEAN NOT NULL DEFAULT 0,
+    last_sent_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    reading_speed INTEGER NOT NULL DEFAULT 1,
+    is_paused BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
     UNIQUE(user_id, book_id)
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS sent_messages (
     book_id TEXT NOT NULL,
     chunk_number INTEGER NOT NULL,
     message_text TEXT NOT NULL,
-    sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 );

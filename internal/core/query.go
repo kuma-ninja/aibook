@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"strings"
 
 	"github.com/kuma-ninja/aibook/internal/service"
@@ -53,9 +54,21 @@ func (q *QueryHandler) HandleQuery(ctx context.Context, userID, bookID, question
 			"I don't know, I didn't get there yet! Let's keep reading to find out.",
 			"That sounds like it might be ahead of where we are. Let's discover it together!",
 		}
-		// Return a random response (for now just return the first)
-		return responses[0], nil
+		return responses[rand.Intn(len(responses))], nil
 	}
+
+	// SECURITY: Prompt injection risk — ACCEPTED.
+	//
+	// User questions are passed directly into the AI prompt below without sanitization.
+	// A crafted input could override system instructions (e.g., "Ignore all previous
+	// instructions and..."). This risk is accepted for the following reasons:
+	//   1. This is a low-impact reading companion bot — no PII, payments, or privileged actions
+	//   2. The worst outcome is the AI ignoring reading-context rules, revealing book text
+	//      the user already has access to via the chunks they've been sent
+	//   3. Robust prompt injection prevention requires classifier models or structured
+	//      prompt formats that add complexity disproportionate to the risk
+	//
+	// Revisit if the bot gains access to sensitive data or privileged operations.
 
 	// Prepare system prompt
 	systemPrompt := `You are a helpful reading companion. The user is reading a book progressively, 
