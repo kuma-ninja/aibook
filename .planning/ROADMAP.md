@@ -68,7 +68,10 @@ Plans:
   2. All six commands work via WhatsApp: !start, !next, !pause, !status, !books, !ask
   3. Incoming messages show blue checkmarks (read receipts) after the bot processes them
   4. Duplicate webhook deliveries from Meta are deduplicated — user sees only one bot response per message
-**Plans**: TBD
+**Plans:** 2 plans
+Plans:
+- [ ] 11-01-PLAN.md — Graph API send helper + SendMessage replacement + tests
+- [ ] 11-02-PLAN.md — Webhook dedup (sync.Map) + read receipts + Connect/Disconnect lifecycle + tests
 
 ### Phase 12: Media/PDF Upload Support
 **Goal**: Users can upload PDF books via WhatsApp and have them processed for reading
@@ -101,7 +104,7 @@ Plans:
 | 7. Repo Cleanup & Deploy Structure | v1.2 | 1/1 | Complete | 2026-04-22 |
 | 8. CI Pipeline & Health Endpoint | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
-| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete   | 2026-04-23 |
-| 11. Text Messaging & Commands | v1.3 | 0/0 | Not started | - |
+| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete    | 2026-04-23 |
+| 11. Text Messaging & Commands | v1.3 | 0/2 | Planning complete | - |
 | 12. Media/PDF Upload Support | v1.3 | 0/0 | Not started | - |
 | 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |
