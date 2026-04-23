@@ -1,0 +1,83 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Ensure resource group
+        run: >-
+          az group create
+          --name "${{ secrets.RESOURCE_GROUP }}"
+          --location "${{ secrets.LOCATION }}"
+          --output none
+
+      - name: Get current container image
+        id: current
+        run: |
+          IMAGE=$(az containerapp show \
+            --name "${{ secrets.APP_NAME }}-bot" \
+            --resource-group "${{ secrets.RESOURCE_GROUP }}" \
+            --query "properties.template.containers[0].image" \
+            --output tsv 2>/dev/null || echo "")
+          echo "image=${IMAGE:-mcr.microsoft.com/k8se/quickstart:latest}" >> "$GITHUB_OUTPUT"
+
+      - name: Provision infrastructure
+        id: infra
+        uses: azure/arm-deploy@v2
+        with:
+          resourceGroupName: ${{ secrets.RESOURCE_GROUP }}
+          template: .github/infra/main.bicep
+          parameters: >-
+            appName=${{ secrets.APP_NAME }}
+            containerImage=${{ steps.current.outputs.image }}
+            telegramBotToken=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            discordBotToken=${{ secrets.DISCORD_BOT_TOKEN }}
+            azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
+            azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
+            postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+
+      - name: Log in to ACR
+        run: az acr login --name "${{ steps.infra.outputs.acrName }}"
+
+      - name: Build and push Docker image
+        id: build
+        run: |
+          ACR_SERVER="${{ steps.infra.outputs.acrLoginServer }}"
+          SHA="${GITHUB_SHA:0:7}"
+          docker build -t "$ACR_SERVER/aibook:$SHA" -t "$ACR_SERVER/aibook:latest" .
+          docker push "$ACR_SERVER/aibook" --all-tags
+          echo "image=$ACR_SERVER/aibook:$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy application
+        uses: azure/arm-deploy@v2
+        with:
+          resourceGroupName: ${{ secrets.RESOURCE_GROUP }}
+          template: .github/infra/main.bicep
+          parameters: >-
+            appName=${{ secrets.APP_NAME }}
+            containerImage=${{ steps.build.outputs.image }}
+            telegramBotToken=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            discordBotToken=${{ secrets.DISCORD_BOT_TOKEN }}
+            azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
+            azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
+            postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
