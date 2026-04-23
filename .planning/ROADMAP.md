@@ -54,9 +54,9 @@ Full details: [milestones/v1.2-ROADMAP.md](milestones/v1.2-ROADMAP.md)
   3. Bot returns 200 OK immediately on webhook receipt before processing the message payload
   4. Azure Container App accepts external traffic so Meta can deliver webhooks to the bot
   5. WhatsApp adapter starts and stops cleanly via MessagingClient Connect/Disconnect lifecycle using 4 environment variables
-**Plans:** 2 plans
+**Plans:** 1/2 plans executed
 Plans:
-- [ ] 10-01-PLAN.md — Config + WhatsApp adapter skeleton + HMAC signature validation + tests
+- [x] 10-01-PLAN.md — Config + WhatsApp adapter skeleton + HMAC signature validation + tests
 - [ ] 10-02-PLAN.md — Webhook handlers wiring + Bicep external ingress + CD pipeline + .env.example
 
 ### Phase 11: Text Messaging & Commands
@@ -101,7 +101,7 @@ Plans:
 | 7. Repo Cleanup & Deploy Structure | v1.2 | 1/1 | Complete | 2026-04-22 |
 | 8. CI Pipeline & Health Endpoint | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
-| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 0/0 | Not started | - |
+| 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 1/2 | In Progress|  |
 | 11. Text Messaging & Commands | v1.3 | 0/0 | Not started | - |
 | 12. Media/PDF Upload Support | v1.3 | 0/0 | Not started | - |
 | 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |
