@@ -52,6 +52,9 @@ Configure these in your GitHub repo: **Settings → Secrets and Variables → Ac
 | `AZURE_OPENAI_DEPLOYMENT` | No | Model deployment name (default: `gpt-4o-mini`) |
 | `AZURE_OPENAI_API_VERSION` | No | API version (default: `2024-02-01`) |
 | `POSTGRES_ADMIN_PASSWORD` | Yes | PostgreSQL admin password (min 8 chars, uppercase + number required) |
+| `AZURE_CLIENT_ID` | Yes | Azure AD app registration client ID (for OIDC — see prerequisites below) |
+| `AZURE_TENANT_ID` | Yes | Azure AD tenant ID (for OIDC — see prerequisites below) |
+| `AZURE_SUBSCRIPTION_ID` | Yes | Azure subscription ID (for OIDC — see prerequisites below) |
 
 > ¹ At least one bot token (Telegram or Discord) must be provided. Both can be set to run on multiple platforms.
 
@@ -71,6 +74,31 @@ Before the CD pipeline can deploy, you must complete these steps in the Azure po
    ```
 
 3. **⚠️ Resource Group** — The CD pipeline creates this automatically via Bicep, but you need an Azure subscription with Contributor access.
+
+4. **⚠️ GitHub OIDC Authentication** — The CD pipeline uses workload identity federation (no long-lived secrets). Set up once via Azure CLI:
+   ```bash
+   # 1. Create an Azure AD app registration
+   az ad app create --display-name "aibook-github-actions"
+   # Note the "appId" from the output — this is your AZURE_CLIENT_ID
+
+   # 2. Create a service principal for the app
+   az ad sp create --id <APP_ID>
+
+   # 3. Assign Contributor role on your resource group
+   az role assignment create \
+     --assignee <APP_ID> \
+     --role Contributor \
+     --scope /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>
+
+   # 4. Create federated credential for GitHub Actions
+   az ad app federated-credential create --id <APP_ID> --parameters '{
+     "name": "aibook-github-main",
+     "issuer": "https://token.actions.githubusercontent.com",
+     "subject": "repo:<GITHUB_USER>/aibook:ref:refs/heads/main",
+     "audiences": ["api://AzureADTokenExchange"]
+   }'
+   ```
+   Copy into GitHub secrets: **Application (client) ID** → `AZURE_CLIENT_ID`, **Directory (tenant) ID** → `AZURE_TENANT_ID`, **Subscription ID** → `AZURE_SUBSCRIPTION_ID`.
 
 ### ⚠️ Branch Protection (Manual Setup Required)
 
