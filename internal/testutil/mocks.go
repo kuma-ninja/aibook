@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -35,6 +36,7 @@ var _ repository.MessageRepository = (*MockMessageRepo)(nil)
 
 // MockMessagingClient records sent messages and typing indicators for assertion.
 type MockMessagingClient struct {
+	mu               sync.Mutex
 	SentMessages     []adapters.OutgoingMessage
 	TypingSent       []string
 	Platform         adapters.Platform
@@ -44,6 +46,8 @@ type MockMessagingClient struct {
 }
 
 func (m *MockMessagingClient) SendMessage(_ context.Context, msg adapters.OutgoingMessage) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.SendErr != nil {
 		return m.SendErr
 	}
@@ -52,8 +56,26 @@ func (m *MockMessagingClient) SendMessage(_ context.Context, msg adapters.Outgoi
 }
 
 func (m *MockMessagingClient) SendTyping(_ context.Context, chatID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.TypingSent = append(m.TypingSent, chatID)
 	return nil
+}
+
+// GetSentMessages returns a snapshot of sent messages (thread-safe).
+func (m *MockMessagingClient) GetSentMessages() []adapters.OutgoingMessage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make([]adapters.OutgoingMessage, len(m.SentMessages))
+	copy(cp, m.SentMessages)
+	return cp
+}
+
+// SentMessageCount returns the number of sent messages (thread-safe).
+func (m *MockMessagingClient) SentMessageCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.SentMessages)
 }
 
 func (m *MockMessagingClient) OnMessage(handler func(adapters.IncomingMessage)) {

@@ -25,7 +25,7 @@ func (r *PostgresChunkRepository) CreateBatch(ctx context.Context, chunks []*Boo
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO book_chunks (id, book_id, chunk_number, text)

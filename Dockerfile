@@ -29,4 +29,6 @@ COPY --from=builder /bot /app/bot
 
 USER aibook
 
+EXPOSE 8080
+
 ENTRYPOINT ["/app/bot"]

@@ -9,10 +9,8 @@ import (
 )
 
 func setupTestDB(t *testing.T) *PostgresUserRepository {
-	// Use in-memory database for tests
-	db, err := setupInMemoryDB()
-	require.NoError(t, err)
-	
+	t.Helper()
+	db := setupTestDatabase(t)
 	return NewUserRepository(db)
 }
 

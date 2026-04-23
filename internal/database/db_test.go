@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func testConnStr() string {
@@ -15,19 +14,28 @@ func testConnStr() string {
 	return "postgres://aibook:aibook@localhost:5432/aibook?sslmode=disable"
 }
 
-func TestNewDatabase(t *testing.T) {
+func setupTestDB(t *testing.T) *DB {
+	t.Helper()
 	db, err := New(testConnStr())
-	require.NoError(t, err)
-	require.NotNil(t, db)
+	if err != nil {
+		t.Skipf("Skipping: PostgreSQL not available: %v", err)
+	}
+	if err := db.Ping(); err != nil {
+		t.Skipf("Skipping: PostgreSQL not reachable: %v", err)
+	}
+	return db
+}
+
+func TestNewDatabase(t *testing.T) {
+	db := setupTestDB(t)
 	defer db.Close()
 
-	err = db.Ping()
+	err := db.Ping()
 	assert.NoError(t, err)
 }
 
 func TestDatabaseMigrations(t *testing.T) {
-	db, err := New(testConnStr())
-	require.NoError(t, err)
+	db := setupTestDB(t)
 	defer db.Close()
 
 	// Verify tables were created using PostgreSQL information_schema

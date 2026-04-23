@@ -28,7 +28,7 @@ func TestAzureOpenAIChat_HappyPath(t *testing.T) {
 		assert.Len(t, messages, 2)
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		err = json.NewEncoder(w).Encode(map[string]interface{}{
 			"choices": []map[string]interface{}{
 				{
 					"message": map[string]string{
@@ -37,6 +37,7 @@ func TestAzureOpenAIChat_HappyPath(t *testing.T) {
 				},
 			},
 		})
+		require.NoError(t, err)
 	}))
 	defer server.Close()
 
@@ -55,19 +56,21 @@ func TestAzureOpenAIChat_HappyPath(t *testing.T) {
 func TestAzureOpenAIGenerate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
-		json.NewDecoder(r.Body).Decode(&body)
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 
 		messages, ok := body["messages"].([]interface{})
 		require.True(t, ok)
 		assert.Len(t, messages, 2)
 
-		msg0 := messages[0].(map[string]interface{})
-		msg1 := messages[1].(map[string]interface{})
+		msg0, ok := messages[0].(map[string]interface{})
+		require.True(t, ok)
+		msg1, ok := messages[1].(map[string]interface{})
+		require.True(t, ok)
 		assert.Equal(t, "system", msg0["role"])
 		assert.Equal(t, "user", msg1["role"])
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 			"choices": []map[string]interface{}{
 				{
 					"message": map[string]string{
@@ -75,7 +78,7 @@ func TestAzureOpenAIGenerate(t *testing.T) {
 					},
 				},
 			},
-		})
+		}))
 	}))
 	defer server.Close()
 
@@ -91,7 +94,7 @@ func TestAzureOpenAIGenerate(t *testing.T) {
 func TestAzureOpenAIChat_ErrorStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		w.Write([]byte("rate limited"))
+		_, _ = w.Write([]byte("rate limited"))
 	}))
 	defer server.Close()
 
@@ -107,9 +110,9 @@ func TestAzureOpenAIChat_ErrorStatus(t *testing.T) {
 func TestAzureOpenAIChat_EmptyChoices(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 			"choices": []interface{}{},
-		})
+		}))
 	}))
 	defer server.Close()
 
@@ -125,7 +128,7 @@ func TestAzureOpenAIChat_EmptyChoices(t *testing.T) {
 func TestAzureOpenAIChat_MalformedJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte("broken"))
+		_, _ = w.Write([]byte("broken"))
 	}))
 	defer server.Close()
 
