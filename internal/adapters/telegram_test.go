@@ -84,9 +84,9 @@ func TestTelegramAdapter_Connect_PreventsDuplicateConnect(t *testing.T) {
 }
 
 func TestTelegramAdapter_Connect_InvalidToken(t *testing.T) {
-	adapter, err := NewTelegramAdapter("invalid-token")
+	adapter, _ := NewTelegramAdapter("invalid-token")
 	ctx := context.Background()
-	err = adapter.Connect(ctx)
+	err := adapter.Connect(ctx)
 	assert.Error(t, err)
 }
 

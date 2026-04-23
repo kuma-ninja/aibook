@@ -127,10 +127,10 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]string{"status": "error"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "error"})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
 	healthServer := &http.Server{Addr: ":8080", Handler: healthMux}
 	go func() {

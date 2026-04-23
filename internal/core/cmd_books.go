@@ -73,7 +73,7 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 	}
 
 	b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("Processing %s, please wait...", fu.Filename))
-	b.messagingClient.SendTyping(ctx, msg.ChatID)
+	_ = b.messagingClient.SendTyping(ctx, msg.ChatID)
 
 	// Download with timeout (SEC-02, D-03)
 	const maxFileSize int64 = 50 * 1024 * 1024 // 50 MB (SEC-02, D-02)
