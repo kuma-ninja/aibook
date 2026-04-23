@@ -38,7 +38,7 @@ Full details: [milestones/v1.2-ROADMAP.md](milestones/v1.2-ROADMAP.md)
 **Milestone Goal:** Add WhatsApp Business Cloud API as a third messaging platform with full feature parity alongside Discord and Telegram.
 
 - [x] **Phase 10: Webhook Infrastructure & Skeleton Adapter** - Publicly reachable webhook with Meta verification, signature validation, and skeleton MessagingClient (completed 2026-04-23)
-- [ ] **Phase 11: Text Messaging & Commands** - Full text round-trip: receive messages, dispatch commands, send replies via Graph API
+- [x] **Phase 11: Text Messaging & Commands** - Full text round-trip: receive messages, dispatch commands, send replies via Graph API (completed 2026-04-23)
 - [ ] **Phase 12: Media/PDF Upload Support** - PDF file upload via WhatsApp with 2-step media download flow
 - [ ] **Phase 13: Documentation & Setup Guide** - Meta Business account setup guide and WhatsApp configuration docs
 
@@ -68,10 +68,10 @@ Plans:
   2. All six commands work via WhatsApp: !start, !next, !pause, !status, !books, !ask
   3. Incoming messages show blue checkmarks (read receipts) after the bot processes them
   4. Duplicate webhook deliveries from Meta are deduplicated — user sees only one bot response per message
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 Plans:
 - [x] 11-01-PLAN.md — Graph API send helper + SendMessage replacement + tests
-- [ ] 11-02-PLAN.md — Webhook dedup (sync.Map) + read receipts + Connect/Disconnect lifecycle + tests
+- [x] 11-02-PLAN.md — Webhook dedup (sync.Map) + read receipts + Connect/Disconnect lifecycle + tests
 
 ### Phase 12: Media/PDF Upload Support
 **Goal**: Users can upload PDF books via WhatsApp and have them processed for reading
@@ -105,6 +105,6 @@ Plans:
 | 8. CI Pipeline & Health Endpoint | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete    | 2026-04-23 |
-| 11. Text Messaging & Commands | v1.3 | 1/2 | In Progress|  |
+| 11. Text Messaging & Commands | v1.3 | 2/2 | Complete   | 2026-04-23 |
 | 12. Media/PDF Upload Support | v1.3 | 0/0 | Not started | - |
 | 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |

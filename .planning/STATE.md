@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: WhatsApp Adapter
-status: executing
-stopped_at: Completed 11-01-PLAN.md
-last_updated: "2026-04-23T18:28:10.411Z"
+status: verifying
+stopped_at: Completed 11-02-PLAN.md
+last_updated: "2026-04-23T18:34:58.687Z"
 last_activity: 2026-04-23
 progress:
   total_phases: 4
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 4
-  completed_plans: 3
-  percent: 75
+  completed_plans: 4
+  percent: 100
 ---
 
 # Project State
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-04-23)
 
 Phase: 11 (text-messaging-commands) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-04-23
 
 Progress: [░░░░░░░░░░] 0%
@@ -52,6 +52,8 @@ Cleared at milestone boundary. See PROJECT.md Key Decisions table for full histo
 - [Phase 10]: WHATSAPP_PHONE_NUMBER_ID uses plain Bicep value (non-sensitive), other 3 use @secure + secretRef
 - [Phase 11]: Used http.DefaultClient for sendGraphAPI — stdlib convention, no custom client needed
 - [Phase 11]: apiBaseURL unexported field for test injection — zero value falls back to graphAPIBaseURL constant
+- [Phase 11]: sync.Map for dedup — lock-free concurrent reads, 5-min TTL with 1-min ticker cleanup
+- [Phase 11]: Connect/Disconnect lifecycle mirrors Telegram adapter — consistent stopCh pattern
 
 ### Pending Todos
 
@@ -65,6 +67,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-04-23T18:28:10.406Z
-Stopped at: Completed 11-01-PLAN.md
+Last session: 2026-04-23T18:34:58.684Z
+Stopped at: Completed 11-02-PLAN.md
 Resume file: None
