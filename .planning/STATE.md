@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: WhatsApp Adapter
-status: verifying
-stopped_at: Completed 10-02-PLAN.md
-last_updated: "2026-04-23T11:43:05.738Z"
+status: executing
+stopped_at: Completed 11-01-PLAN.md
+last_updated: "2026-04-23T18:28:10.411Z"
 last_activity: 2026-04-23
 progress:
   total_phases: 4
   completed_phases: 1
-  total_plans: 2
-  completed_plans: 2
-  percent: 100
+  total_plans: 4
+  completed_plans: 3
+  percent: 75
 ---
 
 # Project State
@@ -21,13 +21,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-04-23)
 
 **Core value:** Users can read books through chat — receiving content progressively and asking questions without spoilers
-**Current focus:** Phase 10 — webhook-infrastructure-skeleton-adapter
+**Current focus:** Phase 11 — text-messaging-commands
 
 ## Current Position
 
-Phase: 10 (webhook-infrastructure-skeleton-adapter) — EXECUTING
+Phase: 11 (text-messaging-commands) — EXECUTING
 Plan: 2 of 2
-Status: Phase complete — ready for verification
+Status: Ready to execute
 Last activity: 2026-04-23
 
 Progress: [░░░░░░░░░░] 0%
@@ -36,7 +36,7 @@ Progress: [░░░░░░░░░░] 0%
 
 **Velocity (v1.1 + v1.2 combined):**
 
-- Total plans completed: 20
+- Total plans completed: 22
 - Phases completed: 9
 - Average: 2.2 plans/phase
 
@@ -50,6 +50,8 @@ Cleared at milestone boundary. See PROJECT.md Key Decisions table for full histo
 - [Phase 10]: All-or-nothing WhatsApp config validation per D-13 — partial config returns error
 - [Phase 10]: Webhook /webhook registered on healthMux alongside /healthz — single HTTP server on :8080
 - [Phase 10]: WHATSAPP_PHONE_NUMBER_ID uses plain Bicep value (non-sensitive), other 3 use @secure + secretRef
+- [Phase 11]: Used http.DefaultClient for sendGraphAPI — stdlib convention, no custom client needed
+- [Phase 11]: apiBaseURL unexported field for test injection — zero value falls back to graphAPIBaseURL constant
 
 ### Pending Todos
 
@@ -63,6 +65,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-04-23T11:43:05.732Z
-Stopped at: Completed 10-02-PLAN.md
+Last session: 2026-04-23T18:28:10.406Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None

@@ -16,8 +16,8 @@ Add WhatsApp Business Cloud API as a third messaging platform with full feature 
 
 ### Messaging
 
-- [ ] **MSG-01**: Bot sends text messages to WhatsApp users via Graph API
-- [ ] **MSG-02**: All existing commands work via WhatsApp (!start, !next, !pause, !status, !books, !ask)
+- [x] **MSG-01**: Bot sends text messages to WhatsApp users via Graph API
+- [x] **MSG-02**: All existing commands work via WhatsApp (!start, !next, !pause, !status, !books, !ask)
 - [ ] **MSG-03**: Bot marks incoming messages as read (blue checkmarks)
 - [ ] **MSG-04**: Bot deduplicates webhook retries using message ID tracking
 
