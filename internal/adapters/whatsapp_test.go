@@ -729,3 +729,368 @@ func TestWhatsAppAdapter_GetVerifyToken(t *testing.T) {
 	adapter, _ := NewWhatsAppAdapter("token", "phone-id", "my-verify-token", "app-secret")
 	assert.Equal(t, "my-verify-token", adapter.GetVerifyToken())
 }
+
+// --- Document message handling tests ---
+
+func TestWhatsAppAdapter_ProcessWebhook_DocumentMessage(t *testing.T) {
+	mediaID := "wamid.media123"
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		assert.Equal(t, "Bearer test-token", auth)
+
+		switch {
+		case r.URL.Path == "/"+mediaID:
+			// Step 1: Media ID resolution
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"url":       server.URL + "/cdn/test.pdf",
+				"mime_type": "application/pdf",
+				"file_size": 24,
+				"id":        mediaID,
+			})
+		case r.URL.Path == "/cdn/test.pdf":
+			// Step 2: CDN download
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write([]byte("%PDF-1.4\ntest pdf content"))
+		case r.URL.Path == "/test-phone-id/messages":
+			// Read receipt
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	var received IncomingMessage
+	adapter.OnMessage(func(msg IncomingMessage) {
+		received = msg
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messaging_product": "whatsapp",
+							"metadata": map[string]interface{}{
+								"display_phone_number": "15551234567",
+								"phone_number_id":      "test-phone-id",
+							},
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msg123",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        mediaID,
+										"filename":  "my-book.pdf",
+										"mime_type": "application/pdf",
+										"sha256":    "abc123",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	// Wait briefly for read receipt goroutine
+	time.Sleep(50 * time.Millisecond)
+
+	// Verify IncomingMessage fields
+	assert.Equal(t, "15559876543", received.ChatID)
+	assert.Equal(t, "15559876543", received.UserID)
+	assert.Equal(t, PlatformWhatsApp, received.Platform)
+	assert.False(t, received.IsCommand)
+	assert.Empty(t, received.Text)
+
+	// Verify FileUpload populated
+	require.NotNil(t, received.FileUpload)
+	assert.Equal(t, "my-book.pdf", received.FileUpload.Filename)
+	assert.Equal(t, "application/pdf", received.FileUpload.MimeType)
+	assert.Greater(t, received.FileUpload.Size, int64(0))
+
+	// Note: temp file is cleaned up by ProcessWebhook after handler returns,
+	// so it will already be removed by the time we check here.
+	// The fact that FileUpload.URL was set (non-empty) and handler was called
+	// with valid data proves the download worked.
+	assert.NotEmpty(t, received.FileUpload.URL)
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_NonPDFDocumentIgnored(t *testing.T) {
+	adapter, _ := NewWhatsAppAdapter("test-token", "test-phone-id", "verify-token", "test-secret")
+
+	handlerCalled := false
+	adapter.OnMessage(func(msg IncomingMessage) {
+		handlerCalled = true
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msg456",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        "wamid.media456",
+										"filename":  "photo.jpg",
+										"mime_type": "image/jpeg",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	assert.False(t, handlerCalled, "handler should NOT be called for non-PDF documents")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_DocumentMediaResolveFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Return 401 for media resolve
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":{"message":"Invalid token"}}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	handlerCalled := false
+	adapter.OnMessage(func(msg IncomingMessage) {
+		handlerCalled = true
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msg789",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        "wamid.media789",
+										"filename":  "book.pdf",
+										"mime_type": "application/pdf",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	assert.False(t, handlerCalled, "handler should NOT be called when media resolve fails")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_DocumentFileTooLarge(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Return file_size exceeding 10 MB limit
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"url":       "https://cdn.example.com/huge.pdf",
+			"mime_type": "application/pdf",
+			"file_size": 20 * 1024 * 1024, // 20 MB — exceeds 10 MB limit
+			"id":        "wamid.media-large",
+		})
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	handlerCalled := false
+	adapter.OnMessage(func(msg IncomingMessage) {
+		handlerCalled = true
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msglarge",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        "wamid.media-large",
+										"filename":  "huge-book.pdf",
+										"mime_type": "application/pdf",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	assert.False(t, handlerCalled, "handler should NOT be called for oversized files")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {
+	mediaID := "wamid.media-dedup"
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/"+mediaID:
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"url":       server.URL + "/cdn/dedup.pdf",
+				"mime_type": "application/pdf",
+				"file_size": 10,
+				"id":        mediaID,
+			})
+		case r.URL.Path == "/cdn/dedup.pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write([]byte("%PDF-1.4"))
+		case r.URL.Path == "/test-phone-id/messages":
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+
+	var callCount atomic.Int32
+	adapter.OnMessage(func(msg IncomingMessage) {
+		callCount.Add(1)
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msg-dedup",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        mediaID,
+										"filename":  "book.pdf",
+										"mime_type": "application/pdf",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+
+	// Send same webhook twice
+	adapter.ProcessWebhook(body)
+	time.Sleep(50 * time.Millisecond)
+	adapter.ProcessWebhook(body)
+	time.Sleep(50 * time.Millisecond)
+
+	assert.Equal(t, int32(1), callCount.Load(), "handler should only be called once (second call deduplicated)")
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_DocumentMissingMediaID(t *testing.T) {
+	adapter, _ := NewWhatsAppAdapter("test-token", "test-phone-id", "verify-token", "test-secret")
+
+	handlerCalled := false
+	adapter.OnMessage(func(msg IncomingMessage) {
+		handlerCalled = true
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.msg-noid",
+									"timestamp": "1700000000",
+									"type":      "document",
+									"document": map[string]interface{}{
+										"id":        "",
+										"filename":  "book.pdf",
+										"mime_type": "application/pdf",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	assert.False(t, handlerCalled, "handler should NOT be called when document media ID is empty")
+}
