@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,6 +155,100 @@ func (wa *WhatsAppAdapter) sendGraphAPI(ctx context.Context, payload interface{}
 	return nil
 }
 
+// downloadMedia resolves a WhatsApp media ID and downloads the file to a temp file.
+// Returns the populated FileUpload and the temp file path (caller must os.Remove after use).
+// Uses 2-step flow per D-01: resolve media ID (D-02) then download from CDN (D-03).
+func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename, mimeType string) (*FileUpload, string, error) {
+	const maxFileSize int64 = 10 * 1024 * 1024 // 10 MB (D-05)
+
+	// Single 30s timeout for both steps (D-06)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	// Step 1: Resolve media ID to CDN URL (D-02)
+	baseURL := wa.apiBaseURL
+	if baseURL == "" {
+		baseURL = graphAPIBaseURL
+	}
+	resolveURL := fmt.Sprintf("%s/%s", baseURL, mediaID)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resolveURL, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to create media resolve request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+wa.accessToken)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve media ID: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, "", fmt.Errorf("media resolve failed (status %d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var mediaInfo struct {
+		URL      string `json:"url"`
+		MimeType string `json:"mime_type"`
+		FileSize int64  `json:"file_size"`
+		ID       string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&mediaInfo); err != nil {
+		return nil, "", fmt.Errorf("failed to parse media info response: %w", err)
+	}
+
+	// Check file size BEFORE downloading (D-05)
+	if mediaInfo.FileSize > maxFileSize {
+		return nil, "", fmt.Errorf("file too large: %d bytes (max %d)", mediaInfo.FileSize, maxFileSize)
+	}
+
+	// Step 2: Download from CDN (D-03)
+	req2, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaInfo.URL, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to create CDN download request: %w", err)
+	}
+	req2.Header.Set("Authorization", "Bearer "+wa.accessToken)
+
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to download from CDN: %w", err)
+	}
+	defer resp2.Body.Close()
+
+	if resp2.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp2.Body)
+		return nil, "", fmt.Errorf("CDN download failed (status %d): %s", resp2.StatusCode, string(respBody))
+	}
+
+	// Write to temp file with size limit (D-09)
+	tmpFile, err := os.CreateTemp("", "aibook-whatsapp-media-*.pdf")
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to create temp file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+
+	limitedReader := io.LimitReader(resp2.Body, maxFileSize+1)
+	n, err := io.Copy(tmpFile, limitedReader)
+	tmpFile.Close()
+	if err != nil {
+		os.Remove(tmpPath)
+		return nil, "", fmt.Errorf("failed to write temp file: %w", err)
+	}
+	if n > maxFileSize {
+		os.Remove(tmpPath)
+		return nil, "", fmt.Errorf("downloaded file exceeds %d byte limit", maxFileSize)
+	}
+
+	return &FileUpload{
+		Filename: filename,
+		URL:      tmpPath,
+		MimeType: mimeType,
+		Size:     n,
+	}, tmpPath, nil
+}
+
 // SendMessage sends a text message to a WhatsApp user via the Graph API (MSG-01, D-03)
 func (wa *WhatsAppAdapter) SendMessage(ctx context.Context, msg OutgoingMessage) error {
 	payload := graphAPITextRequest{
@@ -207,6 +302,12 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 						Text      struct {
 							Body string `json:"body"`
 						} `json:"text"`
+						Document struct {
+							ID       string `json:"id"`       // media_id for Graph API resolve
+							Filename string `json:"filename"` // original filename from user
+							MimeType string `json:"mime_type"`
+							Sha256   string `json:"sha256"`
+						} `json:"document"`
 					} `json:"messages"`
 				} `json:"value"`
 				Field string `json:"field"`
@@ -226,46 +327,117 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 			}
 
 			for _, msg := range change.Value.Messages {
-				if msg.Type != "text" {
-					continue // Phase 10 only handles text messages
-				}
+				if msg.Type == "text" {
+					// Dedup check: drop duplicate webhook deliveries (MSG-04, D-05, D-07)
+					if _, loaded := wa.seenMessages.LoadOrStore(msg.ID, dedupEntry{seen: time.Now()}); loaded {
+						log.Printf("🔇 Duplicate WhatsApp message %s dropped", msg.ID)
+						continue
+					}
 
-				// Dedup check: drop duplicate webhook deliveries (MSG-04, D-05, D-07)
-				if _, loaded := wa.seenMessages.LoadOrStore(msg.ID, dedupEntry{seen: time.Now()}); loaded {
-					log.Printf("🔇 Duplicate WhatsApp message %s dropped", msg.ID)
+					timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)
+
+					incomingMsg := IncomingMessage{
+						ChatID:    msg.From,
+						UserID:    msg.From,
+						Username:  "",
+						Text:      msg.Text.Body,
+						Timestamp: time.Unix(timestamp, 0),
+						Platform:  PlatformWhatsApp,
+						IsCommand: strings.HasPrefix(msg.Text.Body, "!"),
+					}
+
+					wa.mu.RLock()
+					handler := wa.handler
+					wa.mu.RUnlock()
+
+					if handler != nil {
+						handler(incomingMsg)
+
+						// Fire-and-forget read receipt (MSG-03, D-09, D-10, D-11)
+						go func(msgID string) {
+							readPayload := graphAPIReadRequest{
+								MessagingProduct: "whatsapp",
+								Status:           "read",
+								MessageID:        msgID,
+							}
+							if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
+								log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
+							}
+						}(msg.ID)
+					}
 					continue
 				}
 
-				timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)
+				if msg.Type == "document" {
+					// Filter: only accept PDF files (D-07)
+					if msg.Document.MimeType != "application/pdf" {
+						log.Printf("⚠️  Non-PDF document ignored: %s (mime: %s)", msg.Document.Filename, msg.Document.MimeType)
+						continue
+					}
 
-				incomingMsg := IncomingMessage{
-					ChatID:    msg.From,
-					UserID:    msg.From,
-					Username:  "",
-					Text:      msg.Text.Body,
-					Timestamp: time.Unix(timestamp, 0),
-					Platform:  PlatformWhatsApp,
-					IsCommand: strings.HasPrefix(msg.Text.Body, "!"),
-				}
+					// Dedup check (same seenMessages pattern as text)
+					if _, loaded := wa.seenMessages.LoadOrStore(msg.ID, dedupEntry{seen: time.Now()}); loaded {
+						log.Printf("🔇 Duplicate WhatsApp message %s dropped", msg.ID)
+						continue
+					}
 
-				wa.mu.RLock()
-				handler := wa.handler
-				wa.mu.RUnlock()
+					// Validate required fields
+					if msg.Document.ID == "" {
+						log.Printf("⚠️  Document message missing media ID, skipping")
+						continue
+					}
 
-				if handler != nil {
-					handler(incomingMsg)
+					filename := msg.Document.Filename
+					if filename == "" {
+						filename = "document.pdf"
+					}
 
-					// Fire-and-forget read receipt (MSG-03, D-09, D-10, D-11)
-					go func(msgID string) {
-						readPayload := graphAPIReadRequest{
-							MessagingProduct: "whatsapp",
-							Status:           "read",
-							MessageID:        msgID,
-						}
-						if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
-							log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
-						}
-					}(msg.ID)
+					// Download media via 2-step flow (D-01, D-02, D-03)
+					fileUpload, tmpPath, err := wa.downloadMedia(context.Background(), msg.Document.ID, filename, msg.Document.MimeType)
+					if err != nil {
+						log.Printf("⚠️  Failed to download WhatsApp media %s: %v", msg.Document.ID, err)
+						continue // D-08: log error and skip
+					}
+
+					timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)
+
+					incomingMsg := IncomingMessage{
+						ChatID:     msg.From,
+						UserID:     msg.From,
+						Username:   "",
+						Text:       "",
+						Timestamp:  time.Unix(timestamp, 0),
+						Platform:   PlatformWhatsApp,
+						IsCommand:  false,
+						FileUpload: fileUpload,
+					}
+
+					wa.mu.RLock()
+					handler := wa.handler
+					wa.mu.RUnlock()
+
+					if handler != nil {
+						handler(incomingMsg)
+
+						// Cleanup temp file AFTER handler returns synchronously (D-09)
+						os.Remove(tmpPath)
+
+						// Fire-and-forget read receipt (same as text)
+						go func(msgID string) {
+							readPayload := graphAPIReadRequest{
+								MessagingProduct: "whatsapp",
+								Status:           "read",
+								MessageID:        msgID,
+							}
+							if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
+								log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
+							}
+						}(msg.ID)
+					} else {
+						// No handler registered — clean up temp file immediately
+						os.Remove(tmpPath)
+					}
+					continue
 				}
 			}
 		}
