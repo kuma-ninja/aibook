@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: WhatsApp Adapter
 status: verifying
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-04-23T18:34:58.687Z"
-last_activity: 2026-04-23
+stopped_at: Completed 13-01-PLAN.md
+last_updated: "2026-04-25T15:20:35.047Z"
+last_activity: 2026-04-25
 progress:
   total_phases: 4
-  completed_phases: 2
-  total_plans: 4
-  completed_plans: 4
+  completed_phases: 4
+  total_plans: 7
+  completed_plans: 7
   percent: 100
 ---
 
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-04-23)
 
 **Core value:** Users can read books through chat — receiving content progressively and asking questions without spoilers
-**Current focus:** Phase 11 — text-messaging-commands
+**Current focus:** Phase 13 — documentation-setup-guide
 
 ## Current Position
 
-Phase: 11 (text-messaging-commands) — EXECUTING
-Plan: 2 of 2
+Phase: 13 (documentation-setup-guide) — EXECUTING
+Plan: 1 of 1
 Status: Phase complete — ready for verification
-Last activity: 2026-04-23
+Last activity: 2026-04-25
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -36,7 +36,7 @@ Progress: [░░░░░░░░░░] 0%
 
 **Velocity (v1.1 + v1.2 combined):**
 
-- Total plans completed: 22
+- Total plans completed: 26
 - Phases completed: 9
 - Average: 2.2 plans/phase
 
@@ -54,6 +54,8 @@ Cleared at milestone boundary. See PROJECT.md Key Decisions table for full histo
 - [Phase 11]: apiBaseURL unexported field for test injection — zero value falls back to graphAPIBaseURL constant
 - [Phase 11]: sync.Map for dedup — lock-free concurrent reads, 5-min TTL with 1-min ticker cleanup
 - [Phase 11]: Connect/Disconnect lifecycle mirrors Telegram adapter — consistent stopCh pattern
+- [Phase 13]: WhatsApp Setup section placed after Infrastructure before Architecture — consistent H3 nesting
+- [Phase 13]: QUICKSTART uses brief cross-reference links to README rather than duplicating setup steps
 
 ### Pending Todos
 
@@ -67,6 +69,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-04-23T18:34:58.684Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-04-25T15:20:35.043Z
+Stopped at: Completed 13-01-PLAN.md
 Resume file: None

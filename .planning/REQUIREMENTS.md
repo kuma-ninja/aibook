@@ -33,8 +33,8 @@ Add WhatsApp Business Cloud API as a third messaging platform with full feature 
 
 ### Documentation
 
-- [ ] **DOC-01**: README includes Meta Business account setup guide (app creation, phone number, webhook configuration)
-- [ ] **DOC-02**: README includes WhatsApp-specific secrets and environment variables
+- [x] **DOC-01**: README includes Meta Business account setup guide (app creation, phone number, webhook configuration)
+- [x] **DOC-02**: README includes WhatsApp-specific secrets and environment variables
 
 ## Future Requirements
 

@@ -39,8 +39,8 @@ Full details: [milestones/v1.2-ROADMAP.md](milestones/v1.2-ROADMAP.md)
 
 - [x] **Phase 10: Webhook Infrastructure & Skeleton Adapter** - Publicly reachable webhook with Meta verification, signature validation, and skeleton MessagingClient (completed 2026-04-23)
 - [x] **Phase 11: Text Messaging & Commands** - Full text round-trip: receive messages, dispatch commands, send replies via Graph API (completed 2026-04-23)
-- [ ] **Phase 12: Media/PDF Upload Support** - PDF file upload via WhatsApp with 2-step media download flow
-- [ ] **Phase 13: Documentation & Setup Guide** - Meta Business account setup guide and WhatsApp configuration docs
+- [x] **Phase 12: Media/PDF Upload Support** - PDF file upload via WhatsApp with 2-step media download flow (completed 2026-04-24)
+- [x] **Phase 13: Documentation & Setup Guide** - Meta Business account setup guide and WhatsApp configuration docs (completed 2026-04-25)
 
 ## Phase Details
 
@@ -80,10 +80,10 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. User sends a PDF file in WhatsApp and the bot loads it as a new book available for reading
   2. Bot correctly resolves WhatsApp media IDs and downloads files using Bearer token authentication
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 Plans:
-- [ ] 12-01-PLAN.md — WhatsApp media download & document message handling in ProcessWebhook
-- [ ] 12-02-PLAN.md — Orchestrator local file path support in handleFileUpload
+- [x] 12-01-PLAN.md — WhatsApp media download & document message handling in ProcessWebhook
+- [x] 12-02-PLAN.md — Orchestrator local file path support in handleFileUpload
 
 ### Phase 13: Documentation & Setup Guide
 **Goal**: A new user can set up and configure the WhatsApp adapter from documentation alone
@@ -92,7 +92,9 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. README contains step-by-step Meta Business account setup guide covering app creation, phone number registration, and webhook configuration
   2. README documents all WhatsApp-specific environment variables with descriptions and example values
-**Plans**: TBD
+**Plans:** 1/1 plans complete
+Plans:
+- [x] 13-01-PLAN.md — WhatsApp secrets table rows + setup guide section + QUICKSTART.md update
 
 ## Progress
 
@@ -109,5 +111,5 @@ Plans:
 | 9. CD Pipeline & Production Deploy | v1.2 | 2/2 | Complete | 2026-04-23 |
 | 10. Webhook Infrastructure & Skeleton Adapter | v1.3 | 2/2 | Complete    | 2026-04-23 |
 | 11. Text Messaging & Commands | v1.3 | 2/2 | Complete    | 2026-04-23 |
-| 12. Media/PDF Upload Support | v1.3 | 0/2 | Planning | - |
-| 13. Documentation & Setup Guide | v1.3 | 0/0 | Not started | - |
+| 12. Media/PDF Upload Support | v1.3 | 2/2 | Complete    | 2026-04-24 |
+| 13. Documentation & Setup Guide | v1.3 | 1/1 | Complete   | 2026-04-25 |
