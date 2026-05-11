@@ -140,10 +140,10 @@ func TestWhatsAppAdapter_SendMessage_Success(t *testing.T) {
 		receivedContentType = r.Header.Get("Content-Type")
 
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &receivedBody)
+		_ = json.Unmarshal(body, &receivedBody)
 
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"messaging_product":"whatsapp","messages":[{"id":"wamid.xxx"}]}`))
+		_, _ = w.Write([]byte(`{"messaging_product":"whatsapp","messages":[{"id":"wamid.xxx"}]}`))
 	}))
 	defer server.Close()
 
@@ -170,7 +170,7 @@ func TestWhatsAppAdapter_SendMessage_Success(t *testing.T) {
 func TestWhatsAppAdapter_SendMessage_APIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error":{"message":"Invalid recipient","type":"OAuthException","code":100}}`))
+		_, _ = w.Write([]byte(`{"error":{"message":"Invalid recipient","type":"OAuthException","code":100}}`))
 	}))
 	defer server.Close()
 
@@ -188,7 +188,7 @@ func TestWhatsAppAdapter_SendMessage_APIError(t *testing.T) {
 func TestWhatsAppAdapter_SendMessage_ServerError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"error":{"message":"Internal error"}}`))
+		_, _ = w.Write([]byte(`{"error":{"message":"Internal error"}}`))
 	}))
 	defer server.Close()
 
@@ -650,11 +650,11 @@ func TestWhatsAppAdapter_ProcessWebhook_ReadReceipt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var payload map[string]interface{}
-		json.Unmarshal(body, &payload)
+		_ = json.Unmarshal(body, &payload)
 
 		if status, ok := payload["status"]; ok && status == "read" {
 			mu.Lock()
-			receivedMsgID = payload["message_id"].(string)
+			receivedMsgID, _ = payload["message_id"].(string)
 			mu.Unlock()
 			readReceiptReceived.Store(true)
 		}
@@ -683,7 +683,7 @@ func TestWhatsAppAdapter_ReadReceipt_FailureIgnored(t *testing.T) {
 	// Server returns 500 for read receipt — should not affect handler
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"error":"internal"}`))
+		_, _ = w.Write([]byte(`{"error":"internal"}`))
 	}))
 	defer server.Close()
 
@@ -711,7 +711,7 @@ func TestWhatsAppAdapter_Connect_AlreadyConnected(t *testing.T) {
 	assert.Contains(t, err.Error(), "already connected")
 
 	// Cleanup
-	adapter.Disconnect(context.Background())
+	_ = adapter.Disconnect(context.Background())
 }
 
 func TestWhatsAppAdapter_Disconnect_NotConnected(t *testing.T) {
@@ -744,7 +744,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMessage(t *testing.T) {
 		case r.URL.Path == "/"+mediaID:
 			// Step 1: Media ID resolution
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"url":       server.URL + "/cdn/test.pdf",
 				"mime_type": "application/pdf",
 				"file_size": 24,
@@ -753,7 +753,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMessage(t *testing.T) {
 		case r.URL.Path == "/cdn/test.pdf":
 			// Step 2: CDN download
 			w.Header().Set("Content-Type", "application/pdf")
-			w.Write([]byte("%PDF-1.4\ntest pdf content"))
+			_, _ = w.Write([]byte("%PDF-1.4\ntest pdf content"))
 		case r.URL.Path == "/test-phone-id/messages":
 			// Read receipt
 			w.WriteHeader(http.StatusOK)
@@ -879,7 +879,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMediaResolveFails(t *testing.T) 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Return 401 for media resolve
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"error":{"message":"Invalid token"}}`))
+		_, _ = w.Write([]byte(`{"error":{"message":"Invalid token"}}`))
 	}))
 	defer server.Close()
 
@@ -929,7 +929,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentFileTooLarge(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Return file_size exceeding 10 MB limit
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"url":       "https://cdn.example.com/huge.pdf",
 			"mime_type": "application/pdf",
 			"file_size": 20 * 1024 * 1024, // 20 MB — exceeds 10 MB limit
@@ -988,7 +988,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {
 		switch {
 		case r.URL.Path == "/"+mediaID:
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"url":       server.URL + "/cdn/dedup.pdf",
 				"mime_type": "application/pdf",
 				"file_size": 10,
@@ -996,7 +996,7 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {
 			})
 		case r.URL.Path == "/cdn/dedup.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
-			w.Write([]byte("%PDF-1.4"))
+			_, _ = w.Write([]byte("%PDF-1.4"))
 		case r.URL.Path == "/test-phone-id/messages":
 			w.WriteHeader(http.StatusOK)
 		default:
