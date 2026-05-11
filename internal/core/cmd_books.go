@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -59,6 +60,39 @@ func sanitizeTitle(title string, maxLen int) string {
 func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
 	fu := msg.FileUpload
 	log.Printf("Received PDF upload from %s: %s (%d bytes)", user.Username, fu.Filename, fu.Size)
+
+	// Handle local file paths (WhatsApp adapter writes media to temp files per D-04)
+	if strings.HasPrefix(fu.URL, string(os.PathSeparator)) {
+		log.Printf("Processing local file upload: %s", fu.Filename)
+
+		b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("Processing %s, please wait...", fu.Filename))
+		_ = b.messagingClient.SendTyping(ctx, msg.ChatID)
+
+		file, err := os.Open(fu.URL)
+		if err != nil {
+			log.Printf("Failed to open local file %s: %v", fu.URL, err)
+			b.sendError(ctx, msg.ChatID, "Failed to open uploaded file. Please try again.")
+			return
+		}
+		defer file.Close()
+
+		title := strings.TrimSuffix(fu.Filename, ".pdf")
+		title = strings.TrimSuffix(title, ".PDF")
+		title = sanitizeTitle(title, 200)
+
+		book, err := b.bookManager.LoadBookFromReader(ctx, file, fu.Filename, title, "Unknown Author", 500)
+		if err != nil {
+			log.Printf("Failed to process uploaded book: %v", err)
+			b.sendError(ctx, msg.ChatID, fmt.Sprintf("Failed to process the PDF: %v", err))
+			return
+		}
+
+		b.sendMessage(ctx, msg.ChatID, fmt.Sprintf(
+			"Book uploaded successfully!\n\nTitle: %s\nChunks: %d\nID: `%s`\n\nUse `!start %s` to start reading.",
+			book.Title, book.TotalChunks, book.ID, book.ID,
+		))
+		return
+	}
 
 	// Validate URL domain against CDN allowlist (SEC-02, D-01)
 	parsedURL, err := url.Parse(fu.URL)

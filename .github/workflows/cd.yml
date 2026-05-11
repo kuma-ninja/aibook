@@ -55,6 +55,10 @@ jobs:
             azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
             azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
             postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+            whatsappAccessToken=${{ secrets.WHATSAPP_ACCESS_TOKEN }}
+            whatsappPhoneNumberID=${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+            whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
+            whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}
 
       - name: Log in to ACR
         run: az acr login --name "${{ steps.infra.outputs.acrName }}"
@@ -81,3 +85,7 @@ jobs:
             azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
             azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
             postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+            whatsappAccessToken=${{ secrets.WHATSAPP_ACCESS_TOKEN }}
+            whatsappPhoneNumberID=${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+            whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
+            whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}

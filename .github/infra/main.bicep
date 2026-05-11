@@ -12,6 +12,21 @@ param telegramBotToken string = ''
 @secure()
 param discordBotToken string = ''
 
+@description('WhatsApp access token (leave empty to skip WhatsApp)')
+@secure()
+param whatsappAccessToken string = ''
+
+@description('WhatsApp phone number ID')
+param whatsappPhoneNumberID string = ''
+
+@description('WhatsApp verify token for webhook subscription')
+@secure()
+param whatsappVerifyToken string = ''
+
+@description('WhatsApp app secret for HMAC signature validation')
+@secure()
+param whatsappAppSecret string = ''
+
 @description('Azure OpenAI endpoint (e.g. https://my-resource.openai.azure.com)')
 param azureOpenAIEndpoint string
 
@@ -140,7 +155,7 @@ resource postgresFirewall 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRul
 
 var databaseURL = 'postgres://${postgresAdminUser}:${postgresAdminPassword}@${postgresServer.properties.fullyQualifiedDomainName}:5432/${postgresDbName}?sslmode=require'
 
-// ── Container App (bot — no HTTP ingress, uses Telegram long polling) ────────
+// ── Container App (bot — external HTTP ingress for health + WhatsApp webhooks) ────────
 resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: '${appName}-bot'
   location: location
@@ -154,6 +169,9 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'database-url', value: databaseURL }
         { name: 'acr-password', value: acr.listCredentials().passwords[0].value }
         { name: 'storage-connection-string', value: storageConnectionString }
+        { name: 'whatsapp-access-token', value: whatsappAccessToken }
+        { name: 'whatsapp-verify-token', value: whatsappVerifyToken }
+        { name: 'whatsapp-app-secret', value: whatsappAppSecret }
       ]
       registries: [
         {
@@ -163,7 +181,7 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
         }
       ]
       ingress: {
-        external: false
+        external: true
         targetPort: 8080
       }
     }
@@ -188,6 +206,10 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_STORAGE_CONTAINER', value: 'books' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'LOG_LEVEL', value: 'info' }
+            { name: 'WHATSAPP_ACCESS_TOKEN', secretRef: 'whatsapp-access-token' }
+            { name: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsappPhoneNumberID }
+            { name: 'WHATSAPP_VERIFY_TOKEN', secretRef: 'whatsapp-verify-token' }
+            { name: 'WHATSAPP_APP_SECRET', secretRef: 'whatsapp-app-secret' }
           ]
           probes: [
             {

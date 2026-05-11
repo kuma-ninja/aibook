@@ -14,6 +14,12 @@ type Config struct {
 	// Telegram configuration
 	TelegramBotToken string
 
+	// WhatsApp configuration (optional — all 4 required if any is set)
+	WhatsAppAccessToken   string
+	WhatsAppPhoneNumberID string
+	WhatsAppVerifyToken   string
+	WhatsAppAppSecret     string
+
 	// Ollama configuration (used when AZURE_OPENAI_ENDPOINT is not set)
 	OllamaHost  string
 	OllamaModel string
@@ -47,6 +53,10 @@ func LoadConfig() (*Config, error) {
 	cfg := &Config{
 		DiscordBotToken:       getEnv("DISCORD_BOT_TOKEN", ""),
 		TelegramBotToken:      getEnv("TELEGRAM_BOT_TOKEN", ""),
+		WhatsAppAccessToken:   getEnv("WHATSAPP_ACCESS_TOKEN", ""),
+		WhatsAppPhoneNumberID: getEnv("WHATSAPP_PHONE_NUMBER_ID", ""),
+		WhatsAppVerifyToken:   getEnv("WHATSAPP_VERIFY_TOKEN", ""),
+		WhatsAppAppSecret:     getEnv("WHATSAPP_APP_SECRET", ""),
 		OllamaHost:            getEnv("OLLAMA_HOST", "http://localhost:11434"),
 		OllamaModel:           getEnv("OLLAMA_MODEL", "llama3.2:3b"),
 		AzureOpenAIEndpoint:   getEnv("AZURE_OPENAI_ENDPOINT", ""),
@@ -64,8 +74,28 @@ func LoadConfig() (*Config, error) {
 		ContextWindowChunks:   getEnvAsInt("CONTEXT_WINDOW_CHUNKS", 50),
 	}
 
-	if cfg.DiscordBotToken == "" && cfg.TelegramBotToken == "" {
-		return nil, fmt.Errorf("at least one bot token is required (DISCORD_BOT_TOKEN or TELEGRAM_BOT_TOKEN)")
+	// Per D-13: if any WhatsApp var is set, all 4 must be set
+	whatsappVars := []string{
+		cfg.WhatsAppAccessToken,
+		cfg.WhatsAppPhoneNumberID,
+		cfg.WhatsAppVerifyToken,
+		cfg.WhatsAppAppSecret,
+	}
+	anySet := false
+	allSet := true
+	for _, v := range whatsappVars {
+		if v != "" {
+			anySet = true
+		} else {
+			allSet = false
+		}
+	}
+	if anySet && !allSet {
+		return nil, fmt.Errorf("partial WhatsApp config: if any WHATSAPP_* env var is set, all 4 are required (WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET)")
+	}
+
+	if cfg.DiscordBotToken == "" && cfg.TelegramBotToken == "" && cfg.WhatsAppAccessToken == "" {
+		return nil, fmt.Errorf("at least one bot token is required (DISCORD_BOT_TOKEN, TELEGRAM_BOT_TOKEN, or WHATSAPP_ACCESS_TOKEN)")
 	}
 
 	if cfg.DatabaseURL == "" {

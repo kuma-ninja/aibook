@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -90,7 +91,7 @@ func main() {
 	}
 
 	// Create messaging adapters (one per configured platform)
-	platformAdapters, err := createAdapters(cfg)
+	platformAdapters, whatsappAdapter, err := createAdapters(cfg)
 	if err != nil {
 		log.Fatalf("❌ Failed to create adapters: %v", err)
 	}
@@ -132,6 +133,61 @@ func main() {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
+	// WhatsApp webhook handlers (per D-01, D-02: on same healthMux as /healthz)
+	healthMux.HandleFunc("/webhook", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			// Per WHOOK-02: subscription verification challenge-response
+			mode := r.URL.Query().Get("hub.mode")
+			token := r.URL.Query().Get("hub.verify_token")
+			challenge := r.URL.Query().Get("hub.challenge")
+
+			if mode == "subscribe" && whatsappAdapter != nil && token == whatsappAdapter.GetVerifyToken() {
+				w.Header().Set("Content-Type", "text/plain")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(challenge))
+				log.Println("✅ WhatsApp webhook subscription verified")
+				return
+			}
+
+			log.Println("⚠️  Invalid webhook verification request")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
+		if r.Method == http.MethodPost {
+			// Per WHOOK-01, WHOOK-03: validate signature before processing
+			if whatsappAdapter == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+
+			signature := r.Header.Get("X-Hub-Signature-256")
+
+			// Read body with 1MB limit (prevents memory exhaustion — T-10-04)
+			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+
+			// Per D-03, D-04: validate signature first, return 403 if invalid
+			if !whatsappAdapter.ValidateSignature(body, signature) {
+				log.Println("⚠️  Invalid webhook signature")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+
+			// Per WHOOK-05, D-05: respond 200 OK immediately
+			w.WriteHeader(http.StatusOK)
+
+			// Per D-06: spawn goroutine for async processing
+			go whatsappAdapter.ProcessWebhook(body)
+			return
+		}
+
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	})
+
 	healthServer := &http.Server{Addr: ":8080", Handler: healthMux}
 	go func() {
 		fmt.Println("✅ Health server listening on :8080")
@@ -176,13 +232,14 @@ func createAIClient(cfg *config.Config) service.OllamaClient {
 	return service.NewOllamaClient(cfg.OllamaHost, cfg.OllamaModel)
 }
 
-func createAdapters(cfg *config.Config) ([]adapters.MessagingClient, error) {
+func createAdapters(cfg *config.Config) ([]adapters.MessagingClient, *adapters.WhatsAppAdapter, error) {
 	var result []adapters.MessagingClient
+	var whatsappAdapter *adapters.WhatsAppAdapter
 
 	if cfg.TelegramBotToken != "" {
 		a, err := adapters.NewTelegramAdapter(cfg.TelegramBotToken)
 		if err != nil {
-			return nil, fmt.Errorf("telegram: %w", err)
+			return nil, nil, fmt.Errorf("telegram: %w", err)
 		}
 		result = append(result, a)
 	}
@@ -190,14 +247,28 @@ func createAdapters(cfg *config.Config) ([]adapters.MessagingClient, error) {
 	if cfg.DiscordBotToken != "" {
 		a, err := adapters.NewDiscordAdapter(cfg.DiscordBotToken)
 		if err != nil {
-			return nil, fmt.Errorf("discord: %w", err)
+			return nil, nil, fmt.Errorf("discord: %w", err)
 		}
 		result = append(result, a)
 	}
 
-	if len(result) == 0 {
-		return nil, fmt.Errorf("no bot token configured")
+	if cfg.WhatsAppAccessToken != "" {
+		a, err := adapters.NewWhatsAppAdapter(
+			cfg.WhatsAppAccessToken,
+			cfg.WhatsAppPhoneNumberID,
+			cfg.WhatsAppVerifyToken,
+			cfg.WhatsAppAppSecret,
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("whatsapp: %w", err)
+		}
+		whatsappAdapter = a
+		result = append(result, a)
 	}
 
-	return result, nil
+	if len(result) == 0 {
+		return nil, nil, fmt.Errorf("no bot token configured")
+	}
+
+	return result, whatsappAdapter, nil
 }

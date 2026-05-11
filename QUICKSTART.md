@@ -2,7 +2,7 @@
 
 ## What is AIBook?
 
-A Discord bot that sends you a book chunk by chunk and answers your questions about what you've read using AI - no spoilers!
+A WhatsApp/Telegram/Discord bot that sends you a book chunk by chunk and answers your questions about what you've read using AI - no spoilers!
 
 ## Setup (5 minutes)
 
@@ -35,7 +35,9 @@ cp .env.example .env
 nano .env
 ```
 
-### 4. Create Discord Bot
+> For WhatsApp setup, see the [WhatsApp Setup section in README.md](README.md#️-whatsapp-setup-manual-setup-required).
+
+### 4. Create a Bot (Discord)
 
 1. Go to https://discord.com/developers/applications
 2. New Application → "AIBook"
@@ -44,6 +46,8 @@ nano .env
 5. OAuth2 → URL Generator → bot + applications.commands
 6. Bot Permissions: Send Messages, Read Messages, Read Message History
 7. Invite bot to your server using generated URL
+
+> For WhatsApp or Telegram setup, see [README.md](README.md#-deployment).
 
 ### 5. Start Ollama
 
