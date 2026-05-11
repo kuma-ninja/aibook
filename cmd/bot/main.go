@@ -144,7 +144,7 @@ func main() {
 			if mode == "subscribe" && whatsappAdapter != nil && token == whatsappAdapter.GetVerifyToken() {
 				w.Header().Set("Content-Type", "text/plain")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(challenge))
+				_, _ = w.Write([]byte(challenge))
 				log.Println("✅ WhatsApp webhook subscription verified")
 				return
 			}
