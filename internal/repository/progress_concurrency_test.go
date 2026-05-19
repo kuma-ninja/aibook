@@ -16,8 +16,18 @@ func TestIncrementChunk_Concurrent(t *testing.T) {
 	defer db.Close()
 
 	bookRepo := NewBookRepository(db)
+	userRepo := NewUserRepository(db)
 	progressRepo := NewProgressRepository(db)
 	ctx := context.Background()
+
+	// Create user first
+	user := &User{
+		ID:       "concurrent-user",
+		ChatID:   "chat-concurrent",
+		Platform: "discord",
+		Username: "ConcurrentTester",
+	}
+	require.NoError(t, userRepo.Create(ctx, user))
 
 	// Create book with 100 chunks
 	book := &Book{
@@ -83,8 +93,18 @@ func TestIncrementChunk_Serial(t *testing.T) {
 	defer db.Close()
 
 	bookRepo := NewBookRepository(db)
+	userRepo := NewUserRepository(db)
 	progressRepo := NewProgressRepository(db)
 	ctx := context.Background()
+
+	// Create user first
+	user := &User{
+		ID:       "serial-user",
+		ChatID:   "chat-serial",
+		Platform: "discord",
+		Username: "SerialTester",
+	}
+	require.NoError(t, userRepo.Create(ctx, user))
 
 	// Create book with 10 chunks
 	book := &Book{
@@ -125,8 +145,18 @@ func TestIncrementChunk_Completion(t *testing.T) {
 	defer db.Close()
 
 	bookRepo := NewBookRepository(db)
+	userRepo := NewUserRepository(db)
 	progressRepo := NewProgressRepository(db)
 	ctx := context.Background()
+
+	// Create user first
+	user := &User{
+		ID:       "completion-user",
+		ChatID:   "chat-completion",
+		Platform: "discord",
+		Username: "CompletionTester",
+	}
+	require.NoError(t, userRepo.Create(ctx, user))
 
 	// Create book with 3 chunks
 	book := &Book{
@@ -161,8 +191,18 @@ func TestIncrementChunk_OptimisticLockFailure(t *testing.T) {
 	defer db.Close()
 
 	bookRepo := NewBookRepository(db)
+	userRepo := NewUserRepository(db)
 	progressRepo := NewProgressRepository(db)
 	ctx := context.Background()
+
+	// Create user first
+	user := &User{
+		ID:       "lock-user",
+		ChatID:   "chat-lock",
+		Platform: "discord",
+		Username: "LockTester",
+	}
+	require.NoError(t, userRepo.Create(ctx, user))
 
 	// Create book
 	book := &Book{
