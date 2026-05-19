@@ -191,7 +191,7 @@ func (r *PostgresProgressRepository) GetActiveReadings(ctx context.Context) ([]*
 	if err != nil {
 		return nil, fmt.Errorf("failed to get active readings: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	return scanProgressRows(rows)
 }
@@ -209,7 +209,7 @@ func (r *PostgresProgressRepository) GetActiveReadingsByUser(ctx context.Context
 	if err != nil {
 		return nil, fmt.Errorf("failed to get active readings by user: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	return scanProgressRows(rows)
 }
@@ -227,7 +227,7 @@ func (r *PostgresProgressRepository) GetPausedReadingsByUser(ctx context.Context
 	if err != nil {
 		return nil, fmt.Errorf("failed to get paused readings by user: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	return scanProgressRows(rows)
 }

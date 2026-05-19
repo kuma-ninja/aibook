@@ -195,7 +195,7 @@ func (t *TelegramAdapter) resolveFileURL(fileID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("http request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		OK     bool `json:"ok"`

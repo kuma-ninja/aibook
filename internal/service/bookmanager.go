@@ -57,13 +57,13 @@ func (bm *BookManager) LoadBookFromReader(ctx context.Context, reader io.Reader,
 		return nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	if _, err := io.Copy(tmp, reader); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return nil, fmt.Errorf("failed to write temp file: %w", err)
 	}
-	tmp.Close()
+	_ = tmp.Close()
 
 	return bm.processBook(ctx, tmpPath, filename, title, author, chunkSize)
 }
@@ -86,7 +86,7 @@ func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title
 		if err != nil {
 			return nil, fmt.Errorf("failed to open PDF for upload: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		blobURL, err = bm.blobStorage.Upload(ctx, blobName, f)
 		if err != nil {

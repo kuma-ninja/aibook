@@ -159,7 +159,7 @@ func createTempPDF(t *testing.T) string {
 	_, err = f.Write([]byte("fake pdf content"))
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
-	t.Cleanup(func() { os.Remove(f.Name()) })
+	t.Cleanup(func() { _ = os.Remove(f.Name()) })
 	return f.Name()
 }
 

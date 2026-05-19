@@ -95,10 +95,10 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 			status = "⏸️ Paused"
 		}
 
-		response.WriteString(fmt.Sprintf("**%s**\n", book.Title))
-		response.WriteString(fmt.Sprintf("  Status: %s\n", status))
-		response.WriteString(fmt.Sprintf("  Progress: %d/%d chunks (%d%%)\n", progress.CurrentChunk, book.TotalChunks, percentage))
-		response.WriteString(fmt.Sprintf("  Speed: %d message(s) at a time\n\n", progress.ReadingSpeed))
+		fmt.Fprintf(&response, "**%s**\n", book.Title)
+		fmt.Fprintf(&response, "  Status: %s\n", status)
+		fmt.Fprintf(&response, "  Progress: %d/%d chunks (%d%%)\n", progress.CurrentChunk, book.TotalChunks, percentage)
+		fmt.Fprintf(&response, "  Speed: %d message(s) at a time\n\n", progress.ReadingSpeed)
 	}
 
 	response.WriteString("Use `!next` to continue reading!")

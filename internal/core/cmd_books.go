@@ -75,7 +75,7 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 			b.sendError(ctx, msg.ChatID, "Failed to open uploaded file. Please try again.")
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		title := strings.TrimSuffix(fu.Filename, ".pdf")
 		title = strings.TrimSuffix(title, ".PDF")
@@ -125,7 +125,7 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 		b.sendError(ctx, msg.ChatID, "Failed to download the file. Please try again.")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Check ContentLength if known (SEC-02, D-02)
 	if resp.ContentLength > 0 && resp.ContentLength > MaxFileSize {
@@ -206,9 +206,9 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	response.WriteString("📚 **Available Books:**\n\n")
 
 	for i, book := range books {
-		response.WriteString(fmt.Sprintf("%d. **%s** by %s\n", i+1, book.Title, book.Author))
-		response.WriteString(fmt.Sprintf("   ID: `%s`\n", book.ID))
-		response.WriteString(fmt.Sprintf("   Chunks: %d\n\n", book.TotalChunks))
+		fmt.Fprintf(&response, "%d. **%s** by %s\n", i+1, book.Title, book.Author)
+		fmt.Fprintf(&response, "   ID: `%s`\n", book.ID)
+		fmt.Fprintf(&response, "   Chunks: %d\n\n", book.TotalChunks)
 	}
 
 	b.sendMessage(ctx, chatID, response.String())

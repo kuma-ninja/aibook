@@ -88,7 +88,7 @@ func (r *PostgresBookRepository) List(ctx context.Context) ([]*Book, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to list books: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	books := []*Book{}
 	for rows.Next() {

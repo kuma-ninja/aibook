@@ -33,7 +33,7 @@ func New(connStr string) (*DB, error) {
 	db := &DB{DB: sqlDB}
 
 	if err := db.migrate(); err != nil {
-		sqlDB.Close()
+		_ = sqlDB.Close()
 		return nil, fmt.Errorf("failed to run migrations: %w", err)
 	}
 

@@ -344,9 +344,9 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 		if book.TotalChunks > 0 {
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
-		response.WriteString(fmt.Sprintf("%d. **%s**\n", i+1, book.Title))
-		response.WriteString(fmt.Sprintf("   ID: `%s`\n", book.ID))
-		response.WriteString(fmt.Sprintf("   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage))
+		fmt.Fprintf(&response, "%d. **%s**\n", i+1, book.Title)
+		fmt.Fprintf(&response, "   ID: `%s`\n", book.ID)
+		fmt.Fprintf(&response, "   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage)
 	}
 
 	b.sendMessage(ctx, chatID, response.String())

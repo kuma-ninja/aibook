@@ -78,7 +78,7 @@ func setupInMemoryDB() (*sql.DB, error) {
 	`
 
 	if _, err := db.Exec(schema); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 

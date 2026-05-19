@@ -119,8 +119,8 @@ func TestHandleFileUpload_LocalFilePath(t *testing.T) {
 	_, err = tmpFile.Write([]byte("%PDF-1.4 test content"))
 	require.NoError(t, err)
 	tmpPath := tmpFile.Name()
-	tmpFile.Close()
-	defer os.Remove(tmpPath)
+	_ = tmpFile.Close()
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	msg := adapters.IncomingMessage{
 		ChatID:   "chat1",

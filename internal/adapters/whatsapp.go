@@ -156,7 +156,7 @@ func (wa *WhatsAppAdapter) sendGraphAPI(ctx context.Context, payload interface{}
 	if err != nil {
 		return fmt.Errorf("failed to send request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
@@ -193,7 +193,7 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve media ID: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
@@ -226,7 +226,7 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to download from CDN: %w", err)
 	}
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 
 	if resp2.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp2.Body)
@@ -242,13 +242,13 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 
 	limitedReader := io.LimitReader(resp2.Body, maxFileSize+1)
 	n, err := io.Copy(tmpFile, limitedReader)
-	tmpFile.Close()
+	_ = tmpFile.Close()
 	if err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return nil, "", fmt.Errorf("failed to write temp file: %w", err)
 	}
 	if n > maxFileSize {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return nil, "", fmt.Errorf("downloaded file exceeds %d byte limit", maxFileSize)
 	}
 
@@ -431,7 +431,7 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 						handler(incomingMsg)
 
 						// Cleanup temp file AFTER handler returns synchronously (D-09)
-						os.Remove(tmpPath)
+						_ = os.Remove(tmpPath)
 
 						// Fire-and-forget read receipt (same as text)
 						go func(msgID string) {
@@ -446,7 +446,7 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 						}(msg.ID)
 					} else {
 						// No handler registered — clean up temp file immediately
-						os.Remove(tmpPath)
+						_ = os.Remove(tmpPath)
 					}
 					continue
 				}

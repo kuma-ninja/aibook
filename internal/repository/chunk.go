@@ -35,7 +35,7 @@ func (r *PostgresChunkRepository) CreateBatch(ctx context.Context, chunks []*Boo
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 
 	for _, chunk := range chunks {
 		if chunk.ID == "" {
@@ -93,7 +93,7 @@ func (r *PostgresChunkRepository) GetByBookAndNumbers(ctx context.Context, bookI
 	if err != nil {
 		return nil, fmt.Errorf("failed to get chunks by numbers: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	chunks := []*BookChunk{}
 	for rows.Next() {

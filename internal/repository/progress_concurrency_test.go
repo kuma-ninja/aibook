@@ -13,7 +13,7 @@ import (
 // don't corrupt progress due to optimistic locking
 func TestIncrementChunk_Concurrent(t *testing.T) {
 	db := setupTestDatabase(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	bookRepo := NewBookRepository(db)
 	userRepo := NewUserRepository(db)
@@ -90,7 +90,7 @@ func TestIncrementChunk_Concurrent(t *testing.T) {
 // TestIncrementChunk_Serial verifies that sequential increments work correctly
 func TestIncrementChunk_Serial(t *testing.T) {
 	db := setupTestDatabase(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	bookRepo := NewBookRepository(db)
 	userRepo := NewUserRepository(db)
@@ -142,7 +142,7 @@ func TestIncrementChunk_Serial(t *testing.T) {
 // TestIncrementChunk_Completion verifies completion is marked correctly
 func TestIncrementChunk_Completion(t *testing.T) {
 	db := setupTestDatabase(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	bookRepo := NewBookRepository(db)
 	userRepo := NewUserRepository(db)
@@ -188,7 +188,7 @@ func TestIncrementChunk_Completion(t *testing.T) {
 // TestIncrementChunk_OptimisticLockFailure verifies optimistic locking works
 func TestIncrementChunk_OptimisticLockFailure(t *testing.T) {
 	db := setupTestDatabase(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	bookRepo := NewBookRepository(db)
 	userRepo := NewUserRepository(db)
