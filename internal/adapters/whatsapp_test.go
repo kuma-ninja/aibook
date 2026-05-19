@@ -740,8 +740,8 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMessage(t *testing.T) {
 		auth := r.Header.Get("Authorization")
 		assert.Equal(t, "Bearer test-token", auth)
 
-		switch {
-		case r.URL.Path == "/"+mediaID:
+		switch r.URL.Path {
+		case "/" + mediaID:
 			// Step 1: Media ID resolution
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -750,11 +750,11 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMessage(t *testing.T) {
 				"file_size": 24,
 				"id":        mediaID,
 			})
-		case r.URL.Path == "/cdn/test.pdf":
+		case "/cdn/test.pdf":
 			// Step 2: CDN download
 			w.Header().Set("Content-Type", "application/pdf")
 			_, _ = w.Write([]byte("%PDF-1.4\ntest pdf content"))
-		case r.URL.Path == "/test-phone-id/messages":
+		case "/test-phone-id/messages":
 			// Read receipt
 			w.WriteHeader(http.StatusOK)
 		default:
@@ -985,8 +985,8 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {
 
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/"+mediaID:
+		switch r.URL.Path {
+		case "/" + mediaID:
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"url":       server.URL + "/cdn/dedup.pdf",
@@ -994,10 +994,10 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {
 				"file_size": 10,
 				"id":        mediaID,
 			})
-		case r.URL.Path == "/cdn/dedup.pdf":
+		case "/cdn/dedup.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			_, _ = w.Write([]byte("%PDF-1.4"))
-		case r.URL.Path == "/test-phone-id/messages":
+		case "/test-phone-id/messages":
 			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)

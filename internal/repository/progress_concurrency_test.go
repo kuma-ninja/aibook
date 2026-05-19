@@ -48,22 +48,24 @@ func TestIncrementChunk_Concurrent(t *testing.T) {
 	}
 	require.NoError(t, progressRepo.Create(ctx, progress))
 
-	// Simulate 10 concurrent !next commands
+	// Simulate 10 concurrent !next commands: every caller has read the same
+	// current state (chunk 0) and races to increment from it. The DB's
+	// `WHERE current_chunk = 0` clause must let exactly one winner through.
 	concurrency := 10
 	var wg sync.WaitGroup
 	successCount := 0
 	var mu sync.Mutex
 	errors := []error{}
+	start := make(chan struct{})
 
 	for i := 0; i < concurrency; i++ {
 		wg.Add(1)
-		expectedChunk := i // Each goroutine expects to increment from its index
-
-		go func(expected int) {
+		go func() {
 			defer wg.Done()
+			<-start
 
-			_, err := progressRepo.IncrementChunk(ctx, "concurrent-user", book.ID, expected, book.TotalChunks)
-			
+			_, err := progressRepo.IncrementChunk(ctx, "concurrent-user", book.ID, 0, book.TotalChunks)
+
 			mu.Lock()
 			if err == nil {
 				successCount++
@@ -71,9 +73,10 @@ func TestIncrementChunk_Concurrent(t *testing.T) {
 				errors = append(errors, err)
 			}
 			mu.Unlock()
-		}(expectedChunk)
+		}()
 	}
 
+	close(start)
 	wg.Wait()
 
 	// Only ONE goroutine should succeed (the one with expectedChunk=0)
