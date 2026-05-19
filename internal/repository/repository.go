@@ -102,6 +102,11 @@ type ProgressRepository interface {
 	// Update updates reading progress
 	Update(ctx context.Context, progress *ReadingProgress) error
 
+	// IncrementChunk atomically increments the current chunk for a user/book with optimistic locking.
+	// Returns the new progress state after increment, or error if the expected chunk doesn't match.
+	// This prevents race conditions when multiple !next commands run concurrently.
+	IncrementChunk(ctx context.Context, userID, bookID string, expectedChunk int, totalChunks int) (*ReadingProgress, error)
+
 	// GetActiveReadings retrieves all non-paused, non-completed reading sessions
 	GetActiveReadings(ctx context.Context) ([]*ReadingProgress, error)
 

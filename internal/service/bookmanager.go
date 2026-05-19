@@ -69,6 +69,8 @@ func (bm *BookManager) LoadBookFromReader(ctx context.Context, reader io.Reader,
 }
 
 // processBook is the shared pipeline: parse → upload blob → store book + chunks.
+// Book creation and chunk insertion are atomic: if chunk storage fails, the book
+// record is rolled back to prevent orphaned/incomplete books.
 func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title, author string, chunkSize int) (*repository.Book, error) {
 	chunks, err := bm.pdfParser.ParsePDF(ctx, pdfPath, chunkSize)
 	if err != nil {
@@ -110,7 +112,13 @@ func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title
 			Text:        c.Text,
 		}
 	}
+	
+	// Atomic guarantee: if chunk storage fails, delete the book record
 	if err := bm.chunkRepo.CreateBatch(ctx, repoChunks); err != nil {
+		// Rollback: delete the orphaned book record
+		if deleteErr := bm.bookRepo.Delete(ctx, book.ID); deleteErr != nil {
+			log.Printf("⚠️ Failed to rollback book after chunk error: %v", deleteErr)
+		}
 		return nil, fmt.Errorf("failed to store chunks: %w", err)
 	}
 

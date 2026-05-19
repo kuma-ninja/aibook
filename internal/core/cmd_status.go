@@ -55,12 +55,21 @@ Type \"!help\" for available commands.`, err)
 
 func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
 
-	// Get active reading sessions for this user
-	userReadings, err := b.progressRepo.GetActiveReadingsByUser(ctx, user.ID)
+	// Get ALL reading sessions for this user (both active and paused)
+	activeReadings, err := b.progressRepo.GetActiveReadingsByUser(ctx, user.ID)
 	if err != nil {
 		b.sendError(ctx, chatID, "Failed to get reading progress")
 		return
 	}
+
+	pausedReadings, err := b.progressRepo.GetPausedReadingsByUser(ctx, user.ID)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to get reading progress")
+		return
+	}
+
+	// Merge both lists
+	userReadings := append(activeReadings, pausedReadings...)
 
 	if len(userReadings) == 0 {
 		b.sendMessage(ctx, chatID, "📊 **No Active Reading Sessions**\n\nYou're not currently reading any books.\nUse `!books` to see available books and `!start <book-id>` to begin!")

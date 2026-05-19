@@ -43,6 +43,7 @@ type mockBookRepoForBM struct {
 	books      map[string]*repository.Book
 	createErr  error
 	getByIDErr error
+	deleteErr  error
 }
 
 var _ repository.BookRepository = (*mockBookRepoForBM)(nil)
@@ -83,6 +84,9 @@ func (m *mockBookRepoForBM) Update(ctx context.Context, book *repository.Book) e
 }
 
 func (m *mockBookRepoForBM) Delete(ctx context.Context, id string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
 	delete(m.books, id)
 	return nil
 }
@@ -235,7 +239,7 @@ func TestProcessBook_WithBlobStorage(t *testing.T) {
 }
 
 func TestProcessBook_ChunkStoreError(t *testing.T) {
-	bm, pdf, _, cr, _ := newTestBookManager(t)
+	bm, pdf, br, cr, _ := newTestBookManager(t)
 	ctx := context.Background()
 
 	cr.createBatchErr = fmt.Errorf("db error")
@@ -245,10 +249,14 @@ func TestProcessBook_ChunkStoreError(t *testing.T) {
 	}
 
 	tmpFile := createTempPDF(t)
-	_, err := bm.processBook(ctx, tmpFile, "book.pdf", "Error Book", "Author", 500)
+	book, err := bm.processBook(ctx, tmpFile, "book.pdf", "Error Book", "Author", 500)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to store chunks")
+	assert.Nil(t, book, "book should be nil on chunk storage failure")
+	
+	// Verify the book was rolled back (deleted) after chunk failure
+	assert.Empty(t, br.books, "book record should have been deleted after chunk storage failure")
 }
 
 func TestProcessBook_BookCreateError(t *testing.T) {
@@ -266,6 +274,33 @@ func TestProcessBook_BookCreateError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to create book")
+}
+
+func TestProcessBook_ChunkStoreErrorWithRollbackFailure(t *testing.T) {
+	bm, pdf, br, cr, _ := newTestBookManager(t)
+	ctx := context.Background()
+
+	// Chunk creation fails
+	cr.createBatchErr = fmt.Errorf("chunk storage failed")
+	
+	// And Delete will fail too (simulating cascade of errors)
+	br.deleteErr = fmt.Errorf("delete failed")
+	
+	pdf.chunks = []BookChunk{
+		{ChunkNumber: 0, Text: "Chunk 0"},
+	}
+
+	tmpFile := createTempPDF(t)
+	book, err := bm.processBook(ctx, tmpFile, "book.pdf", "Error Book", "Author", 500)
+
+	// Should still return the chunk storage error
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to store chunks")
+	assert.Nil(t, book)
+	
+	// Book attempted rollback but failed (logged, not propagated)
+	// The orphaned book remains in mock storage due to failed rollback
+	assert.Len(t, br.books, 1, "book remains due to failed rollback")
 }
 
 func TestGetChunk_HappyPath(t *testing.T) {

@@ -209,7 +209,7 @@ func main() {
 	}
 
 	for _, bot := range bots {
-		if err := bot.Stop(ctx); err != nil {
+		if err := bot.Stop(shutdownCtx); err != nil {
 			log.Printf("⚠️  Error during shutdown: %v", err)
 		}
 	}

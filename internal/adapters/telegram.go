@@ -182,7 +182,16 @@ func (t *TelegramAdapter) resolveFileURL(fileID string) (string, error) {
 	// Call getFile directly via HTTP to avoid any library-level issues
 	apiURL := fmt.Sprintf("https://api.telegram.org/bot%s/getFile?file_id=%s", t.token, fileID)
 
-	resp, err := http.Get(apiURL)
+	// Set 10-second timeout for file metadata resolution
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("http request failed: %w", err)
 	}

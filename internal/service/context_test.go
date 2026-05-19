@@ -38,6 +38,9 @@ func (m *MockProgressRepoForContext) GetPausedReadingsByUser(ctx context.Context
 func (m *MockProgressRepoForContext) Delete(ctx context.Context, id string) error {
 	return nil
 }
+func (m *MockProgressRepoForContext) IncrementChunk(ctx context.Context, userID, bookID string, expectedChunk int, totalChunks int) (*repository.ReadingProgress, error) {
+	return nil, nil
+}
 
 // MockChunkRepoForContext for testing the new ContextBuilder
 type MockChunkRepoForContext struct {

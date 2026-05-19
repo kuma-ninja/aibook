@@ -927,12 +927,12 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMediaResolveFails(t *testing.T) 
 
 func TestWhatsAppAdapter_ProcessWebhook_DocumentFileTooLarge(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Return file_size exceeding 10 MB limit
+		// Return file_size exceeding 20 MB limit
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"url":       "https://cdn.example.com/huge.pdf",
 			"mime_type": "application/pdf",
-			"file_size": 20 * 1024 * 1024, // 20 MB — exceeds 10 MB limit
+			"file_size": 21 * 1024 * 1024, // 21 MB — exceeds 20 MB limit
 			"id":        "wamid.media-large",
 		})
 	}))

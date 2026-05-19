@@ -121,6 +121,63 @@ func (r *PostgresProgressRepository) Update(ctx context.Context, progress *Readi
 	return nil
 }
 
+// IncrementChunk atomically increments the current chunk with optimistic locking
+func (r *PostgresProgressRepository) IncrementChunk(ctx context.Context, userID, bookID string, expectedChunk int, totalChunks int) (*ReadingProgress, error) {
+	now := time.Now()
+	
+	// Atomic UPDATE with WHERE condition for optimistic locking
+	// This ensures only one concurrent request can increment from the same chunk number
+	query := `
+		UPDATE reading_progress
+		SET 
+			current_chunk = current_chunk + 1,
+			last_sent_at = $1,
+			completed_at = CASE 
+				WHEN current_chunk + 1 >= $2 THEN $3
+				ELSE completed_at
+			END
+		WHERE user_id = $4 AND book_id = $5 AND current_chunk = $6
+		RETURNING id, user_id, book_id, current_chunk, last_sent_at, completed_at, reading_speed, is_paused
+	`
+	
+	progress := &ReadingProgress{}
+	var lastSentAt, completedAt sql.NullTime
+	
+	err := r.db.QueryRowContext(ctx, query,
+		now,              // $1: last_sent_at
+		totalChunks,      // $2: total chunks for completion check
+		now,              // $3: completed_at if done
+		userID,           // $4
+		bookID,           // $5
+		expectedChunk,    // $6: WHERE current_chunk = expected (optimistic lock)
+	).Scan(
+		&progress.ID,
+		&progress.UserID,
+		&progress.BookID,
+		&progress.CurrentChunk,
+		&lastSentAt,
+		&completedAt,
+		&progress.ReadingSpeed,
+		&progress.IsPaused,
+	)
+	
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("progress update failed: chunk mismatch (expected %d) or record not found", expectedChunk)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to increment chunk: %w", err)
+	}
+	
+	if lastSentAt.Valid {
+		progress.LastSentAt = lastSentAt.Time
+	}
+	if completedAt.Valid {
+		progress.CompletedAt = &completedAt.Time
+	}
+	
+	return progress, nil
+}
+
 // GetActiveReadings retrieves all non-paused, non-completed reading sessions
 func (r *PostgresProgressRepository) GetActiveReadings(ctx context.Context) ([]*ReadingProgress, error) {
 	query := `

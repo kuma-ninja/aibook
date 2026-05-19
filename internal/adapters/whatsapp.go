@@ -34,6 +34,7 @@ type WhatsAppAdapter struct {
 	connected     bool          // lifecycle flag for Connect/Disconnect safety
 	seenMessages  sync.Map      // dedup: WhatsApp message ID → dedupEntry (D-05)
 	stopCh        chan struct{} // signals cleanupDedup goroutine to exit (D-08)
+	ctx           context.Context
 }
 
 // Compile-time interface check per CFG-02
@@ -75,6 +76,7 @@ func (wa *WhatsAppAdapter) Connect(ctx context.Context) error {
 		return fmt.Errorf("already connected")
 	}
 
+	wa.ctx = ctx
 	wa.stopCh = make(chan struct{})
 	go wa.cleanupDedup()
 	wa.connected = true
@@ -93,6 +95,15 @@ func (wa *WhatsAppAdapter) Disconnect(ctx context.Context) error {
 	close(wa.stopCh)
 	wa.connected = false
 	return nil
+}
+
+// getContext returns wa.ctx if set (after Connect), otherwise context.Background()
+// This allows ProcessWebhook to work in tests without calling Connect first
+func (wa *WhatsAppAdapter) getContext() context.Context {
+	if wa.ctx != nil {
+		return wa.ctx
+	}
+	return context.Background()
 }
 
 // graphAPITextRequest is the Graph API payload for sending a text message
@@ -159,7 +170,7 @@ func (wa *WhatsAppAdapter) sendGraphAPI(ctx context.Context, payload interface{}
 // Returns the populated FileUpload and the temp file path (caller must os.Remove after use).
 // Uses 2-step flow per D-01: resolve media ID (D-02) then download from CDN (D-03).
 func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename, mimeType string) (*FileUpload, string, error) {
-	const maxFileSize int64 = 10 * 1024 * 1024 // 10 MB (D-05)
+	const maxFileSize int64 = 20 * 1024 * 1024 // 20 MB - standardized across all platforms
 
 	// Single 30s timeout for both steps (D-06)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -360,7 +371,7 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 								Status:           "read",
 								MessageID:        msgID,
 							}
-							if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
+							if err := wa.sendGraphAPI(wa.getContext(), readPayload); err != nil {
 								log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
 							}
 						}(msg.ID)
@@ -393,7 +404,7 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 					}
 
 					// Download media via 2-step flow (D-01, D-02, D-03)
-					fileUpload, tmpPath, err := wa.downloadMedia(context.Background(), msg.Document.ID, filename, msg.Document.MimeType)
+					fileUpload, tmpPath, err := wa.downloadMedia(wa.getContext(), msg.Document.ID, filename, msg.Document.MimeType)
 					if err != nil {
 						log.Printf("⚠️  Failed to download WhatsApp media %s: %v", msg.Document.ID, err)
 						continue // D-08: log error and skip
@@ -429,7 +440,7 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 								Status:           "read",
 								MessageID:        msgID,
 							}
-							if err := wa.sendGraphAPI(context.Background(), readPayload); err != nil {
+							if err := wa.sendGraphAPI(wa.getContext(), readPayload); err != nil {
 								log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
 							}
 						}(msg.ID)
