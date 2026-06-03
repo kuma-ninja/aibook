@@ -8,6 +8,33 @@ permissions:
   contents: read
   id-token: write
 
+# ──────────────────────────────────────────────────────────────────────────────
+# GitHub configuration this workflow expects:
+#
+# Variables (Settings → Secrets and variables → Actions → Variables tab):
+#   APP_NAME                       — name prefix for Azure resources, e.g. "aibook"
+#   LOCATION                       — Azure region, e.g. "eastus"
+#   RESOURCE_GROUP                 — target Azure resource group
+#   AZURE_CLIENT_ID                — Entra ID app registration (service principal)
+#   AZURE_TENANT_ID                — Entra ID tenant
+#   AZURE_SUBSCRIPTION_ID          — target Azure subscription
+#   AZURE_AI_PROJECT_ENDPOINT      — Foundry project URL
+#   AZURE_ROUTER_AGENT_NAME        — Foundry router agent (default "Router")
+#   AZURE_ROUTER_AGENT_VERSION     — pinned router version (empty = latest)
+#   AZURE_QA_AGENT_NAME            — Foundry Q&A agent (default "QA")
+#   AZURE_QA_AGENT_VERSION         — pinned Q&A version (empty = latest)
+#   WHATSAPP_PHONE_NUMBER_ID       — Meta phone number ID (numeric)
+#
+# Secrets (Settings → Secrets and variables → Actions → Secrets tab):
+#   AZURE_AI_KEY                   — Foundry api-key
+#   TELEGRAM_BOT_TOKEN             — Telegram bot token
+#   DISCORD_BOT_TOKEN              — Discord bot token
+#   WHATSAPP_ACCESS_TOKEN          — Meta Graph API access token
+#   WHATSAPP_VERIFY_TOKEN          — webhook subscription verify token
+#   WHATSAPP_APP_SECRET            — Meta app secret for HMAC validation
+#   POSTGRES_ADMIN_PASSWORD        — admin password for the managed Postgres
+# ──────────────────────────────────────────────────────────────────────────────
+
 jobs:
   deploy:
     name: Build & Deploy
@@ -20,23 +47,23 @@ jobs:
       - name: Log in to Azure
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Ensure resource group
         run: >-
           az group create
-          --name "${{ secrets.RESOURCE_GROUP }}"
-          --location "${{ secrets.LOCATION }}"
+          --name "${{ vars.RESOURCE_GROUP }}"
+          --location "${{ vars.LOCATION }}"
           --output none
 
       - name: Get current container image
         id: current
         run: |
           IMAGE=$(az containerapp show \
-            --name "${{ secrets.APP_NAME }}-bot" \
-            --resource-group "${{ secrets.RESOURCE_GROUP }}" \
+            --name "${{ vars.APP_NAME }}-bot" \
+            --resource-group "${{ vars.RESOURCE_GROUP }}" \
             --query "properties.template.containers[0].image" \
             --output tsv 2>/dev/null || echo "")
           echo "image=${IMAGE:-mcr.microsoft.com/k8se/quickstart:latest}" >> "$GITHUB_OUTPUT"
@@ -45,18 +72,22 @@ jobs:
         id: infra
         uses: azure/arm-deploy@v2
         with:
-          resourceGroupName: ${{ secrets.RESOURCE_GROUP }}
+          resourceGroupName: ${{ vars.RESOURCE_GROUP }}
           template: .github/infra/main.bicep
           parameters: >-
-            appName=${{ secrets.APP_NAME }}
+            appName=${{ vars.APP_NAME }}
             containerImage=${{ steps.current.outputs.image }}
             telegramBotToken=${{ secrets.TELEGRAM_BOT_TOKEN }}
             discordBotToken=${{ secrets.DISCORD_BOT_TOKEN }}
-            azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
-            azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
+            azureAIProjectEndpoint=${{ vars.AZURE_AI_PROJECT_ENDPOINT }}
+            azureAIKey=${{ secrets.AZURE_AI_KEY }}
+            azureRouterAgentName=${{ vars.AZURE_ROUTER_AGENT_NAME }}
+            azureRouterAgentVersion=${{ vars.AZURE_ROUTER_AGENT_VERSION }}
+            azureQAAgentName=${{ vars.AZURE_QA_AGENT_NAME }}
+            azureQAAgentVersion=${{ vars.AZURE_QA_AGENT_VERSION }}
             postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
             whatsappAccessToken=${{ secrets.WHATSAPP_ACCESS_TOKEN }}
-            whatsappPhoneNumberID=${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+            whatsappPhoneNumberID=${{ vars.WHATSAPP_PHONE_NUMBER_ID }}
             whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
             whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}
 
@@ -75,17 +106,21 @@ jobs:
       - name: Deploy application
         uses: azure/arm-deploy@v2
         with:
-          resourceGroupName: ${{ secrets.RESOURCE_GROUP }}
+          resourceGroupName: ${{ vars.RESOURCE_GROUP }}
           template: .github/infra/main.bicep
           parameters: >-
-            appName=${{ secrets.APP_NAME }}
+            appName=${{ vars.APP_NAME }}
             containerImage=${{ steps.build.outputs.image }}
             telegramBotToken=${{ secrets.TELEGRAM_BOT_TOKEN }}
             discordBotToken=${{ secrets.DISCORD_BOT_TOKEN }}
-            azureOpenAIEndpoint=${{ secrets.AZURE_OPENAI_ENDPOINT }}
-            azureOpenAIKey=${{ secrets.AZURE_OPENAI_KEY }}
+            azureAIProjectEndpoint=${{ vars.AZURE_AI_PROJECT_ENDPOINT }}
+            azureAIKey=${{ secrets.AZURE_AI_KEY }}
+            azureRouterAgentName=${{ vars.AZURE_ROUTER_AGENT_NAME }}
+            azureRouterAgentVersion=${{ vars.AZURE_ROUTER_AGENT_VERSION }}
+            azureQAAgentName=${{ vars.AZURE_QA_AGENT_NAME }}
+            azureQAAgentVersion=${{ vars.AZURE_QA_AGENT_VERSION }}
             postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
             whatsappAccessToken=${{ secrets.WHATSAPP_ACCESS_TOKEN }}
-            whatsappPhoneNumberID=${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+            whatsappPhoneNumberID=${{ vars.WHATSAPP_PHONE_NUMBER_ID }}
             whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
             whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}
