@@ -201,9 +201,9 @@ func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repositor
 		b.cmdStartReading(ctx, user, chatID, matches[0])
 	default:
 		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("📚 Multiple books match \"%s\". Which one?\n\n", title))
+		fmt.Fprintf(&sb, "📚 Multiple books match \"%s\". Which one?\n\n", title)
 		for i, m := range matches {
-			sb.WriteString(fmt.Sprintf("%d. **%s** by %s\n", i+1, m.Title, m.Author))
+			fmt.Fprintf(&sb, "%d. **%s** by %s\n", i+1, m.Title, m.Author)
 		}
 		b.sendMessage(ctx, chatID, sb.String())
 	}
