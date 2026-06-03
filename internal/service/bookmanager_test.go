@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"testing"
 
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -12,33 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// --- Local mock structs (following antispoiler_test.go pattern) ---
+// --- Local mock repos ---
 
-// mockPDFParser mocks the PDFParser interface for BookManager tests.
-type mockPDFParser struct {
-	chunks []BookChunk
-	err    error
-}
-
-var _ PDFParser = (*mockPDFParser)(nil)
-
-func (m *mockPDFParser) ParsePDF(ctx context.Context, pdfPath string, chunkSize int) ([]BookChunk, error) {
-	return m.chunks, m.err
-}
-
-// mockBlobStorage mocks the BlobStorage interface for BookManager tests.
-type mockBlobStorage struct {
-	url string
-	err error
-}
-
-var _ BlobStorage = (*mockBlobStorage)(nil)
-
-func (m *mockBlobStorage) Upload(ctx context.Context, blobName string, reader io.Reader) (string, error) {
-	return m.url, m.err
-}
-
-// mockBookRepoForBM mocks the BookRepository interface for BookManager tests.
 type mockBookRepoForBM struct {
 	books      map[string]*repository.Book
 	createErr  error
@@ -87,18 +60,13 @@ func (m *mockBookRepoForBM) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// mockChunkRepoForBM mocks the ChunkRepository interface for BookManager tests.
 type mockChunkRepoForBM struct {
-	chunks         []*repository.BookChunk
-	createBatchErr error
+	chunks []*repository.BookChunk
 }
 
 var _ repository.ChunkRepository = (*mockChunkRepoForBM)(nil)
 
 func (m *mockChunkRepoForBM) CreateBatch(ctx context.Context, chunks []*repository.BookChunk) error {
-	if m.createBatchErr != nil {
-		return m.createBatchErr
-	}
 	m.chunks = append(m.chunks, chunks...)
 	return nil
 }
@@ -138,138 +106,17 @@ func (m *mockChunkRepoForBM) CountByBook(ctx context.Context, bookID string) (in
 
 // --- Helper ---
 
-func newTestBookManager(t *testing.T) (*BookManager, *mockPDFParser, *mockBookRepoForBM, *mockChunkRepoForBM, *mockBlobStorage) {
+func newTestBookManager(t *testing.T) (*BookManager, *mockBookRepoForBM, *mockChunkRepoForBM) {
 	t.Helper()
-	pdf := &mockPDFParser{}
 	br := &mockBookRepoForBM{books: map[string]*repository.Book{}}
 	cr := &mockChunkRepoForBM{}
-	blob := &mockBlobStorage{}
-	bm := NewBookManager(pdf, br, cr, blob, t.TempDir())
-	return bm, pdf, br, cr, blob
-}
-
-func createTempPDF(t *testing.T) string {
-	t.Helper()
-	f, err := os.CreateTemp("", "test-*.pdf")
-	require.NoError(t, err)
-	_, err = f.Write([]byte("fake pdf content"))
-	require.NoError(t, err)
-	require.NoError(t, f.Close())
-	t.Cleanup(func() { os.Remove(f.Name()) })
-	return f.Name()
+	return NewBookManager(br, cr), br, cr
 }
 
 // --- Tests ---
 
-func TestProcessBook_HappyPath(t *testing.T) {
-	bm, pdf, br, cr, _ := newTestBookManager(t)
-	ctx := context.Background()
-
-	pdf.chunks = []BookChunk{
-		{ChunkNumber: 0, Text: "Chunk 0"},
-		{ChunkNumber: 1, Text: "Chunk 1"},
-		{ChunkNumber: 2, Text: "Chunk 2"},
-	}
-
-	tmpFile := createTempPDF(t)
-	book, err := bm.processBook(ctx, tmpFile, "book.pdf", "Test Book", "Author", 500)
-
-	require.NoError(t, err)
-	assert.Equal(t, "Test Book", book.Title)
-	assert.Equal(t, "Author", book.Author)
-	assert.Equal(t, 3, book.TotalChunks)
-	assert.Len(t, br.books, 1)
-	assert.Len(t, cr.chunks, 3)
-	for _, c := range cr.chunks {
-		assert.Equal(t, "test-book-id", c.BookID)
-	}
-}
-
-func TestProcessBook_EmptyPDF(t *testing.T) {
-	bm, pdf, _, _, _ := newTestBookManager(t)
-	ctx := context.Background()
-
-	pdf.chunks = []BookChunk{}
-
-	tmpFile := createTempPDF(t)
-	_, err := bm.processBook(ctx, tmpFile, "book.pdf", "Empty", "Author", 500)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no text")
-}
-
-func TestProcessBook_NoBlobStorage(t *testing.T) {
-	pdf := &mockPDFParser{}
-	br := &mockBookRepoForBM{books: map[string]*repository.Book{}}
-	cr := &mockChunkRepoForBM{}
-	bm := NewBookManager(pdf, br, cr, nil, t.TempDir())
-	ctx := context.Background()
-
-	pdf.chunks = []BookChunk{
-		{ChunkNumber: 0, Text: "Chunk 0"},
-		{ChunkNumber: 1, Text: "Chunk 1"},
-	}
-
-	tmpFile := createTempPDF(t)
-	book, err := bm.processBook(ctx, tmpFile, "book.pdf", "Local Book", "Author", 500)
-
-	require.NoError(t, err)
-	assert.Equal(t, tmpFile, book.BlobURL, "should use local path when blobStorage is nil")
-}
-
-func TestProcessBook_WithBlobStorage(t *testing.T) {
-	bm, pdf, _, _, blob := newTestBookManager(t)
-	ctx := context.Background()
-
-	blob.url = "https://blob.example.com/book.pdf"
-	pdf.chunks = []BookChunk{
-		{ChunkNumber: 0, Text: "Chunk 0"},
-		{ChunkNumber: 1, Text: "Chunk 1"},
-	}
-
-	tmpFile := createTempPDF(t)
-	book, err := bm.processBook(ctx, tmpFile, "book.pdf", "Blob Book", "Author", 500)
-
-	require.NoError(t, err)
-	assert.Equal(t, "https://blob.example.com/book.pdf", book.BlobURL)
-}
-
-func TestProcessBook_ChunkStoreError(t *testing.T) {
-	bm, pdf, _, cr, _ := newTestBookManager(t)
-	ctx := context.Background()
-
-	cr.createBatchErr = fmt.Errorf("db error")
-	pdf.chunks = []BookChunk{
-		{ChunkNumber: 0, Text: "Chunk 0"},
-		{ChunkNumber: 1, Text: "Chunk 1"},
-	}
-
-	tmpFile := createTempPDF(t)
-	_, err := bm.processBook(ctx, tmpFile, "book.pdf", "Error Book", "Author", 500)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to store chunks")
-}
-
-func TestProcessBook_BookCreateError(t *testing.T) {
-	bm, pdf, br, _, _ := newTestBookManager(t)
-	ctx := context.Background()
-
-	br.createErr = fmt.Errorf("db error")
-	pdf.chunks = []BookChunk{
-		{ChunkNumber: 0, Text: "Chunk 0"},
-		{ChunkNumber: 1, Text: "Chunk 1"},
-	}
-
-	tmpFile := createTempPDF(t)
-	_, err := bm.processBook(ctx, tmpFile, "book.pdf", "Error Book", "Author", 500)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to create book")
-}
-
 func TestGetChunk_HappyPath(t *testing.T) {
-	bm, _, br, cr, _ := newTestBookManager(t)
+	bm, br, cr := newTestBookManager(t)
 	ctx := context.Background()
 
 	br.books["b1"] = &repository.Book{ID: "b1", Title: "Test", TotalChunks: 3}
@@ -287,7 +134,7 @@ func TestGetChunk_HappyPath(t *testing.T) {
 }
 
 func TestGetChunk_BookNotFound(t *testing.T) {
-	bm, _, _, _, _ := newTestBookManager(t)
+	bm, _, _ := newTestBookManager(t)
 	ctx := context.Background()
 
 	_, err := bm.GetChunk(ctx, "nonexistent", 0)
@@ -297,7 +144,7 @@ func TestGetChunk_BookNotFound(t *testing.T) {
 }
 
 func TestListBooks(t *testing.T) {
-	bm, _, br, _, _ := newTestBookManager(t)
+	bm, br, _ := newTestBookManager(t)
 	ctx := context.Background()
 
 	br.books["b1"] = &repository.Book{ID: "b1", Title: "Book 1"}
@@ -310,7 +157,7 @@ func TestListBooks(t *testing.T) {
 }
 
 func TestDeleteBook(t *testing.T) {
-	bm, _, br, _, _ := newTestBookManager(t)
+	bm, br, _ := newTestBookManager(t)
 	ctx := context.Background()
 
 	br.books["b1"] = &repository.Book{ID: "b1", Title: "Book 1"}
@@ -319,4 +166,15 @@ func TestDeleteBook(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, br.books, 0)
+}
+
+func TestGetBook(t *testing.T) {
+	bm, br, _ := newTestBookManager(t)
+	ctx := context.Background()
+
+	br.books["b1"] = &repository.Book{ID: "b1", Title: "Book 1"}
+
+	got, err := bm.GetBook(ctx, "b1")
+	require.NoError(t, err)
+	assert.Equal(t, "Book 1", got.Title)
 }

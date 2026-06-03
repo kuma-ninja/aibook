@@ -23,7 +23,7 @@ RUN groupadd -r aibook && useradd -r -g aibook -d /app aibook
 
 WORKDIR /app
 
-RUN mkdir -p /app/books /app/data && chown -R aibook:aibook /app
+RUN chown -R aibook:aibook /app
 
 COPY --from=builder /bot /app/bot
 
