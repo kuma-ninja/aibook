@@ -34,7 +34,7 @@ func (p *PDFParserService) ParsePDF(ctx context.Context, pdfPath string, chunkSi
 	if err != nil {
 		return nil, fmt.Errorf("failed to open PDF: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	// Extract all text
 	var fullText strings.Builder

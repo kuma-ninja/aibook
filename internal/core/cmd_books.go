@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -74,7 +75,7 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 			b.sendError(ctx, msg.ChatID, "Failed to open uploaded file. Please try again.")
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		title := strings.TrimSuffix(fu.Filename, ".pdf")
 		title = strings.TrimSuffix(title, ".PDF")
@@ -110,7 +111,6 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 	_ = b.messagingClient.SendTyping(ctx, msg.ChatID)
 
 	// Download with timeout (SEC-02, D-03)
-	const maxFileSize int64 = 50 * 1024 * 1024 // 50 MB (SEC-02, D-02)
 	downloadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -125,20 +125,37 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 		b.sendError(ctx, msg.ChatID, "Failed to download the file. Please try again.")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
-	// Enforce size limit (SEC-02, D-02)
-	if resp.ContentLength > maxFileSize {
-		b.sendError(ctx, msg.ChatID, "File too large. Maximum size is 50 MB.")
+	// Check ContentLength if known (SEC-02, D-02)
+	if resp.ContentLength > 0 && resp.ContentLength > MaxFileSize {
+		b.sendError(ctx, msg.ChatID, fmt.Sprintf("File too large. Maximum size is %d MB.", MaxFileSize/(1024*1024)))
 		return
 	}
-	limitedBody := io.LimitReader(resp.Body, maxFileSize)
+	
+	// Use LimitReader to enforce size limit during download
+	// Read maxFileSize+1 to detect if file exceeds limit
+	limitedBody := io.LimitReader(resp.Body, MaxFileSize+1)
+	
+	// Read into memory buffer to check actual size
+	buf := &bytes.Buffer{}
+	n, err := io.Copy(buf, limitedBody)
+	if err != nil {
+		b.sendError(ctx, msg.ChatID, "Failed to download the file. Please try again.")
+		return
+	}
+	
+	// Reject if exceeds limit (handles unknown ContentLength case)
+	if n > MaxFileSize {
+		b.sendError(ctx, msg.ChatID, fmt.Sprintf("File too large. Maximum size is %d MB.", MaxFileSize/(1024*1024)))
+		return
+	}
 
 	title := strings.TrimSuffix(fu.Filename, ".pdf")
 	title = strings.TrimSuffix(title, ".PDF")
 	title = sanitizeTitle(title, 200) // SEC-03, D-04, D-06
 
-	book, err := b.bookManager.LoadBookFromReader(ctx, limitedBody, fu.Filename, title, "Unknown Author", 500)
+	book, err := b.bookManager.LoadBookFromReader(ctx, buf, fu.Filename, title, "Unknown Author", 500)
 	if err != nil {
 		log.Printf("Failed to process uploaded book: %v", err)
 		b.sendError(ctx, msg.ChatID, fmt.Sprintf("Failed to process the PDF: %v", err))
@@ -164,7 +181,7 @@ Send a PDF file - Upload a new book
 !pause - Pause automatic reading
 !resume - Resume automatic reading
 !status - Check your reading progress
-!speed <number> - Set reading speed (messages at a time)
+!speed <number> - Set reading speed (1-10 messages at a time)
   Example: !speed 3
 
 **Questions:**
@@ -189,9 +206,9 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	response.WriteString("📚 **Available Books:**\n\n")
 
 	for i, book := range books {
-		response.WriteString(fmt.Sprintf("%d. **%s** by %s\n", i+1, book.Title, book.Author))
-		response.WriteString(fmt.Sprintf("   ID: `%s`\n", book.ID))
-		response.WriteString(fmt.Sprintf("   Chunks: %d\n\n", book.TotalChunks))
+		fmt.Fprintf(&response, "%d. **%s** by %s\n", i+1, book.Title, book.Author)
+		fmt.Fprintf(&response, "   ID: `%s`\n", book.ID)
+		fmt.Fprintf(&response, "   Chunks: %d\n\n", book.TotalChunks)
 	}
 
 	b.sendMessage(ctx, chatID, response.String())

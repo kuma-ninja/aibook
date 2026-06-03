@@ -15,10 +15,11 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestSendNextChunk_HappyPath(t *testing.T) {
-	sender, mc, _, pr, mr := newTestSender(t)
+	sender, mc, br, pr, mr := newTestSender(t)
 	ctx := context.Background()
 
-	// Setup: existing progress record
+	// Setup: book and existing progress record
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", TotalChunks: 10}
 	pr.Progresses["u1:b1"] = &repository.ReadingProgress{
 		ID: "p1", UserID: "u1", BookID: "b1", CurrentChunk: 0,
 	}
@@ -37,6 +38,8 @@ func TestSendNextChunk_HappyPath(t *testing.T) {
 	// Progress was updated
 	progress := pr.Progresses["u1:b1"]
 	assert.Equal(t, 1, progress.CurrentChunk)
+	assert.False(t, progress.LastSentAt.IsZero(), "LastSentAt should be set")
+	assert.Nil(t, progress.CompletedAt, "CompletedAt should be nil (book not finished)")
 }
 
 func TestSendNextChunk_SendError(t *testing.T) {
@@ -54,10 +57,11 @@ func TestSendNextChunk_SendError(t *testing.T) {
 }
 
 func TestSendNextChunk_MessageRecordError(t *testing.T) {
-	sender, mc, _, pr, mr := newTestSender(t)
+	sender, mc, br, pr, mr := newTestSender(t)
 	ctx := context.Background()
 
 	mr.CreateErr = fmt.Errorf("db error")
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", TotalChunks: 10}
 	pr.Progresses["u1:b1"] = &repository.ReadingProgress{
 		ID: "p1", UserID: "u1", BookID: "b1", CurrentChunk: 0,
 	}
@@ -75,14 +79,44 @@ func TestSendNextChunk_MessageRecordError(t *testing.T) {
 }
 
 func TestSendNextChunk_ProgressGetError(t *testing.T) {
-	sender, _, _, pr, _ := newTestSender(t)
+	sender, _, br, pr, _ := newTestSender(t)
 	ctx := context.Background()
 
-	pr.GetErr = fmt.Errorf("not found")
+	// Set up book for the increment call
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", TotalChunks: 10}
+	
+	// Mock IncrementChunk to fail
+	pr.IncrementErr = fmt.Errorf("db error during increment")
 
 	err := sender.SendNextChunk(ctx, "u1", "b1", "chat1", "Chapter 1 text", 0)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to get progress")
+	assert.Contains(t, err.Error(), "failed to update progress")
+}
+
+func TestSendNextChunk_BookCompleted(t *testing.T) {
+	sender, mc, br, pr, mr := newTestSender(t)
+	ctx := context.Background()
+
+	// Setup: book with 10 chunks, user at chunk 9 (last chunk is index 9)
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", TotalChunks: 10}
+	pr.Progresses["u1:b1"] = &repository.ReadingProgress{
+		ID: "p1", UserID: "u1", BookID: "b1", CurrentChunk: 9,
+	}
+
+	// Send the final chunk (index 9)
+	err := sender.SendNextChunk(ctx, "u1", "b1", "chat1", "Final chapter text", 9)
+	require.NoError(t, err)
+
+	// Message was sent
+	require.Len(t, mc.SentMessages, 1)
+	require.Len(t, mr.Messages, 1)
+
+	// Progress was updated with completion
+	progress := pr.Progresses["u1:b1"]
+	assert.Equal(t, 10, progress.CurrentChunk, "CurrentChunk should be 10 (finished)")
+	assert.False(t, progress.LastSentAt.IsZero(), "LastSentAt should be set")
+	assert.NotNil(t, progress.CompletedAt, "CompletedAt should be set")
+	assert.False(t, progress.CompletedAt.IsZero(), "CompletedAt should have a valid timestamp")
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +223,15 @@ func TestSetReadingSpeed_TooLow(t *testing.T) {
 	err := sender.SetReadingSpeed(ctx, "u1", "b1", 0)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "at least 1")
+}
+
+func TestSetReadingSpeed_TooHigh(t *testing.T) {
+	sender, _, _, _, _ := newTestSender(t)
+	ctx := context.Background()
+
+	err := sender.SetReadingSpeed(ctx, "u1", "b1", 100)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "at most")
 }
 
 // ---------------------------------------------------------------------------

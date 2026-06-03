@@ -33,7 +33,7 @@ func New(connStr string) (*DB, error) {
 	db := &DB{DB: sqlDB}
 
 	if err := db.migrate(); err != nil {
-		sqlDB.Close()
+		_ = sqlDB.Close()
 		return nil, fmt.Errorf("failed to run migrations: %w", err)
 	}
 
@@ -47,17 +47,19 @@ func New(connStr string) (*DB, error) {
 // Each migration file is executed on every application startup. This is safe because:
 //   - All statements use IF NOT EXISTS / IF EXISTS guards
 //   - Migrations are additive-only (CREATE TABLE, ADD COLUMN, CREATE INDEX)
+//   - Destructive migrations use PL/pgSQL blocks that check column existence first
 //
 // SAFE MODIFICATIONS:
 //   - Adding new tables: CREATE TABLE IF NOT EXISTS in a new 00N_name.sql file
 //   - Adding new columns: ALTER TABLE ADD COLUMN IF NOT EXISTS
 //   - Adding new indexes: CREATE INDEX IF NOT EXISTS
+//   - Dropping columns: Use DO $$ block checking information_schema.columns first
 //   - Remember to embed the new file and add it to the migrate() function
 //
 // UNSAFE MODIFICATIONS (require migration system upgrade first):
-//   - Column renames, type changes, or drops — these would re-execute on every startup
-//   - Data migrations — no guarantee of single-execution without version tracking
-//   - If destructive migrations are needed, add a schema_migrations table first
+//   - Complex data transformations that cannot be made idempotent
+//   - Multi-step migrations with ordering dependencies between app deployments
+//   - If such migrations are needed, add a schema_migrations table with version tracking
 func (db *DB) migrate() error {
 	if _, err := db.Exec(migration001); err != nil {
 		return fmt.Errorf("failed to execute migration 001: %w", err)

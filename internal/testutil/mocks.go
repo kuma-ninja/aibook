@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -159,6 +160,7 @@ type MockBookRepo struct {
 	Books      map[string]*repository.Book
 	CreateErr  error
 	GetByIDErr error
+	DeleteErr  error
 	ListBooks  []*repository.Book
 }
 
@@ -210,6 +212,9 @@ func (m *MockBookRepo) Update(_ context.Context, book *repository.Book) error {
 }
 
 func (m *MockBookRepo) Delete(_ context.Context, id string) error {
+	if m.DeleteErr != nil {
+		return m.DeleteErr
+	}
 	if m.Books != nil {
 		delete(m.Books, id)
 	}
@@ -222,12 +227,14 @@ func (m *MockBookRepo) Delete(_ context.Context, id string) error {
 
 // MockProgressRepo stores progress records keyed by "userID:bookID".
 type MockProgressRepo struct {
-	Progresses   map[string]*repository.ReadingProgress
-	ActiveByUser []*repository.ReadingProgress
-	PausedByUser []*repository.ReadingProgress
-	GetErr       error
-	CreateErr    error
-	UpdateErr    error
+	Progresses      map[string]*repository.ReadingProgress
+	ActiveByUser    []*repository.ReadingProgress
+	PausedByUser    []*repository.ReadingProgress
+	GetErr          error
+	CreateErr       error
+	UpdateErr       error
+	IncrementErr    error
+	mu              sync.Mutex // Protect concurrent access for IncrementChunk
 }
 
 func progressKey(userID, bookID string) string {
@@ -271,6 +278,41 @@ func (m *MockProgressRepo) Update(_ context.Context, progress *repository.Readin
 	}
 	m.Progresses[progressKey(progress.UserID, progress.BookID)] = progress
 	return nil
+}
+
+func (m *MockProgressRepo) IncrementChunk(_ context.Context, userID, bookID string, expectedChunk int, totalChunks int) (*repository.ReadingProgress, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.IncrementErr != nil {
+		return nil, m.IncrementErr
+	}
+	if m.Progresses == nil {
+		return nil, fmt.Errorf("progress not found for user=%s book=%s", userID, bookID)
+	}
+	
+	key := progressKey(userID, bookID)
+	p, ok := m.Progresses[key]
+	if !ok {
+		return nil, fmt.Errorf("progress not found for user=%s book=%s", userID, bookID)
+	}
+	
+	// Simulate optimistic locking - only increment if current chunk matches expected
+	if p.CurrentChunk != expectedChunk {
+		return nil, fmt.Errorf("progress update failed: chunk mismatch (expected %d) or record not found", expectedChunk)
+	}
+	
+	// Increment chunk
+	p.CurrentChunk++
+	p.LastSentAt = time.Now()
+	
+	// Mark as completed if done
+	if p.CurrentChunk >= totalChunks {
+		now := time.Now()
+		p.CompletedAt = &now
+	}
+	
+	return p, nil
 }
 
 func (m *MockProgressRepo) GetActiveReadings(_ context.Context) ([]*repository.ReadingProgress, error) {

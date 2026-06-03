@@ -57,18 +57,20 @@ func (bm *BookManager) LoadBookFromReader(ctx context.Context, reader io.Reader,
 		return nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	if _, err := io.Copy(tmp, reader); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return nil, fmt.Errorf("failed to write temp file: %w", err)
 	}
-	tmp.Close()
+	_ = tmp.Close()
 
 	return bm.processBook(ctx, tmpPath, filename, title, author, chunkSize)
 }
 
 // processBook is the shared pipeline: parse → upload blob → store book + chunks.
+// Book creation and chunk insertion are atomic: if chunk storage fails, the book
+// record is rolled back to prevent orphaned/incomplete books.
 func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title, author string, chunkSize int) (*repository.Book, error) {
 	chunks, err := bm.pdfParser.ParsePDF(ctx, pdfPath, chunkSize)
 	if err != nil {
@@ -84,7 +86,7 @@ func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title
 		if err != nil {
 			return nil, fmt.Errorf("failed to open PDF for upload: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		blobURL, err = bm.blobStorage.Upload(ctx, blobName, f)
 		if err != nil {
@@ -110,7 +112,13 @@ func (bm *BookManager) processBook(ctx context.Context, pdfPath, blobName, title
 			Text:        c.Text,
 		}
 	}
+	
+	// Atomic guarantee: if chunk storage fails, delete the book record
 	if err := bm.chunkRepo.CreateBatch(ctx, repoChunks); err != nil {
+		// Rollback: delete the orphaned book record
+		if deleteErr := bm.bookRepo.Delete(ctx, book.ID); deleteErr != nil {
+			log.Printf("⚠️ Failed to rollback book after chunk error: %v", deleteErr)
+		}
 		return nil, fmt.Errorf("failed to store chunks: %w", err)
 	}
 

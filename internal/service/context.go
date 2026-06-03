@@ -39,6 +39,10 @@ func (c *ContextBuilderService) BuildContext(ctx context.Context, userID, bookID
 	// Get user's current reading position
 	progress, err := c.progressRepo.GetByUserAndBook(ctx, userID, bookID)
 	if err != nil {
+		// Check if it's a real DB error (not just "not found")
+		if !strings.Contains(err.Error(), "not found") {
+			return "", fmt.Errorf("database error while getting reading progress: %w", err)
+		}
 		// No reading progress = user hasn't started this book
 		return "", nil
 	}

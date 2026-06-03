@@ -57,15 +57,16 @@ func (s *BookSender) SendNextChunk(ctx context.Context, userID, bookID, chatID s
 		// Don't fail the whole operation if we can't record
 	}
 
-	// Update progress
-	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)
+	// Get total chunks for completion check
+	book, err := s.bookRepo.GetByID(ctx, bookID)
 	if err != nil {
-		return fmt.Errorf("failed to get progress: %w", err)
+		return fmt.Errorf("failed to get book info: %w", err)
 	}
 
-	progress.CurrentChunk = chunkNumber + 1 // Move to next chunk
-
-	if err := s.progressRepo.Update(ctx, progress); err != nil {
+	// Atomically increment progress with optimistic locking
+	// This prevents race conditions when multiple !next commands run concurrently
+	_, err = s.progressRepo.IncrementChunk(ctx, userID, bookID, chunkNumber, book.TotalChunks)
+	if err != nil {
 		return fmt.Errorf("failed to update progress: %w", err)
 	}
 
@@ -132,6 +133,11 @@ func (s *BookSender) ResumeReading(ctx context.Context, userID, bookID string) e
 func (s *BookSender) SetReadingSpeed(ctx context.Context, userID, bookID string, speed int) error {
 	if speed < 1 {
 		return fmt.Errorf("speed must be at least 1")
+	}
+	
+	const maxSpeed = 10
+	if speed > maxSpeed {
+		return fmt.Errorf("speed must be at most %d (to prevent API spam)", maxSpeed)
 	}
 
 	progress, err := s.progressRepo.GetByUserAndBook(ctx, userID, bookID)

@@ -66,7 +66,7 @@ func (r *PostgresMessageRepository) GetByUserAndBook(ctx context.Context, userID
 	if err != nil {
 		return nil, fmt.Errorf("failed to get messages: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	messages := []*SentMessage{}
 	for rows.Next() {
@@ -105,7 +105,7 @@ func (r *PostgresMessageRepository) GetChunksReadByUser(ctx context.Context, use
 	if err != nil {
 		return nil, fmt.Errorf("failed to get chunk numbers: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	chunks := []int{}
 	for rows.Next() {
