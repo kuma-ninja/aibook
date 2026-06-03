@@ -28,7 +28,7 @@ func setupTestDB(t *testing.T) *DB {
 
 func TestNewDatabase(t *testing.T) {
 	db := setupTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	err := db.Ping()
 	assert.NoError(t, err)
@@ -36,7 +36,7 @@ func TestNewDatabase(t *testing.T) {
 
 func TestDatabaseMigrations(t *testing.T) {
 	db := setupTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Verify tables were created using PostgreSQL information_schema
 	tables := []string{"users", "books", "reading_progress", "sent_messages"}

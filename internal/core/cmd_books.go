@@ -40,8 +40,8 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	response.WriteString("📚 **Available Books:**\n\n")
 
 	for i, book := range books {
-		response.WriteString(fmt.Sprintf("%d. **%s** by %s\n", i+1, book.Title, book.Author))
-		response.WriteString(fmt.Sprintf("   Chunks: %d\n\n", book.TotalChunks))
+		fmt.Fprintf(&response, "%d. **%s** by %s\n", i+1, book.Title, book.Author)
+		fmt.Fprintf(&response, "   Chunks: %d\n\n", book.TotalChunks)
 	}
 
 	response.WriteString("Just say \"start <book title>\" to begin reading.")

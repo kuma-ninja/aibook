@@ -22,6 +22,8 @@ type BotOrchestrator struct {
 	bookSender      *BookSender
 	bookManager     *service.BookManager
 	router          *IntentRouter
+	ctx             context.Context
+	cancel          context.CancelFunc
 }
 
 // NewBotOrchestrator creates a new bot orchestrator
@@ -49,8 +51,11 @@ func NewBotOrchestrator(
 
 // Start starts the bot
 func (b *BotOrchestrator) Start(ctx context.Context) error {
+	// Create cancelable context for the bot lifecycle
+	b.ctx, b.cancel = context.WithCancel(ctx)
+
 	// Connect to messaging platform
-	if err := b.messagingClient.Connect(ctx); err != nil {
+	if err := b.messagingClient.Connect(b.ctx); err != nil {
 		return fmt.Errorf("failed to connect messaging client: %w", err)
 	}
 
@@ -67,12 +72,19 @@ func (b *BotOrchestrator) Start(ctx context.Context) error {
 // Stop stops the bot
 func (b *BotOrchestrator) Stop(ctx context.Context) error {
 	log.Println("🛑 Stopping bot...")
+	
+	// Cancel the bot context to stop all background work
+	if b.cancel != nil {
+		b.cancel()
+	}
+	
 	return b.messagingClient.Disconnect(ctx)
 }
 
 // handleMessage processes incoming messages
 func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
-	ctx := context.Background()
+	// Use bot's cancelable context
+	ctx := b.ctx
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -111,6 +123,11 @@ func (b *BotOrchestrator) getOrCreateUser(ctx context.Context, msg adapters.Inco
 	user, err := b.userRepo.GetByChatID(ctx, msg.ChatID, string(msg.Platform))
 	if err == nil {
 		return user, nil
+	}
+
+	// Check if it's a real DB error (not just "not found")
+	if !strings.Contains(err.Error(), "not found") {
+		return nil, fmt.Errorf("database error while looking up user: %w", err)
 	}
 
 	// User doesn't exist, create new one

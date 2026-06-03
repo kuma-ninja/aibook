@@ -199,6 +199,27 @@ func TestGetOrCreateUser_CreateError(t *testing.T) {
 	assert.Error(t, err, "expected error when Create fails")
 }
 
+func TestGetOrCreateUser_DatabaseError(t *testing.T) {
+	orch, _, ur, _, _, _ := newTestOrchestrator(t)
+	ctx := context.Background()
+
+	// GetByChatID returns a real DB error (not "not found")
+	ur.GetByChatIDErr = fmt.Errorf("connection refused")
+
+	msg := adapters.IncomingMessage{
+		ChatID:   "chat789",
+		UserID:   "u999",
+		Username: "newuser",
+		Platform: adapters.PlatformDiscord,
+	}
+
+	user, err := orch.getOrCreateUser(ctx, msg)
+	require.Error(t, err)
+	assert.Nil(t, user)
+	assert.Contains(t, err.Error(), "database error while looking up user")
+	assert.Contains(t, err.Error(), "connection refused")
+}
+
 // ---------------------------------------------------------------------------
 // handleMessage end-to-end via mock router
 // ---------------------------------------------------------------------------

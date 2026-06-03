@@ -16,6 +16,7 @@ type mockBookRepoForBM struct {
 	books      map[string]*repository.Book
 	createErr  error
 	getByIDErr error
+	deleteErr  error
 }
 
 var _ repository.BookRepository = (*mockBookRepoForBM)(nil)
@@ -56,6 +57,9 @@ func (m *mockBookRepoForBM) Update(ctx context.Context, book *repository.Book) e
 }
 
 func (m *mockBookRepoForBM) Delete(ctx context.Context, id string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
 	delete(m.books, id)
 	return nil
 }

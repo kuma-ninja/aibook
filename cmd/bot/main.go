@@ -45,7 +45,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("❌ Failed to initialize database: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	fmt.Println("✅ Database initialized")
 
@@ -199,7 +199,7 @@ func main() {
 	}
 
 	for _, bot := range bots {
-		if err := bot.Stop(ctx); err != nil {
+		if err := bot.Stop(shutdownCtx); err != nil {
 			log.Printf("⚠️  Error during shutdown: %v", err)
 		}
 	}

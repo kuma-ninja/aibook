@@ -16,6 +16,12 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 
 	// Check if user already has a reading session for this book
 	existingProgress, err := b.progressRepo.GetByUserAndBook(ctx, user.ID, bookID)
+	if err != nil && !strings.Contains(err.Error(), "not found") {
+		// Real database error - not just "not found"
+		b.sendError(ctx, chatID, "Database error while checking reading progress")
+		log.Printf("❌ DB error in cmdStartReading: %v", err)
+		return
+	}
 	bookAlreadyExists := (err == nil && existingProgress != nil)
 
 	// Autopause other books when starting/resuming this one
@@ -166,38 +172,46 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 			}
 		}()
 
-		bgCtx := context.Background()
+		// Use parent context for cancellation support
 		sent := 0
 
 		for i := 0; i < remainingChunks; i++ {
+			// Check if context was cancelled (shutdown signal)
+			select {
+			case <-ctx.Done():
+				log.Printf("⚠️ Chunk delivery cancelled (sent %d/%d chunks)", sent, remainingChunks)
+				return
+			default:
+			}
+
 			currentChunkIndex := startIndex + i
 			if currentChunkIndex >= totalChunks {
 				break
 			}
 
 			// Typing indicator + delay between chunks
-			if err := b.messagingClient.SendTyping(bgCtx, chatID); err != nil {
+			if err := b.messagingClient.SendTyping(ctx, chatID); err != nil {
 				log.Printf("⚠️ Failed to send typing indicator: %v", err)
 			}
 			time.Sleep(2 * time.Second)
 
-			chunk, err := b.bookManager.GetChunk(bgCtx, bookID, currentChunkIndex)
+			chunk, err := b.bookManager.GetChunk(ctx, bookID, currentChunkIndex)
 			if err != nil {
 				log.Printf("❌ Background chunk delivery failed (get chunk %d): %v", currentChunkIndex, err)
-				b.sendMessage(bgCtx, chatID, fmt.Sprintf("❌ Failed to get chunk %d. Use `!next` to retry.", currentChunkIndex+1))
+				b.sendMessage(ctx, chatID, fmt.Sprintf("❌ Failed to get chunk %d. Use `!next` to retry.", currentChunkIndex+1))
 				return
 			}
 
-			if err := b.bookSender.SendNextChunk(bgCtx, userID, bookID, chatID, chunk.Text, currentChunkIndex); err != nil {
+			if err := b.bookSender.SendNextChunk(ctx, userID, bookID, chatID, chunk.Text, currentChunkIndex); err != nil {
 				log.Printf("❌ Background chunk delivery failed (send chunk %d): %v", currentChunkIndex, err)
-				b.sendMessage(bgCtx, chatID, "❌ Failed to send chunk. Use `!next` to retry.")
+				b.sendMessage(ctx, chatID, "❌ Failed to send chunk. Use `!next` to retry.")
 				return
 			}
 			sent++
 		}
 
 		// Send progress update after background delivery completes
-		b.sendChunkProgress(bgCtx, userID, bookID, chatID, sent+1, book)
+		b.sendChunkProgress(ctx, userID, bookID, chatID, sent+1, book)
 	}()
 }
 
@@ -319,16 +333,22 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 		if book.TotalChunks > 0 {
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
-		response.WriteString(fmt.Sprintf("%d. **%s**\n", i+1, book.Title))
-		response.WriteString(fmt.Sprintf("   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage))
+		fmt.Fprintf(&response, "%d. **%s**\n", i+1, book.Title)
+		fmt.Fprintf(&response, "   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage)
 	}
 
 	b.sendMessage(ctx, chatID, response.String())
 }
 
 func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User, chatID string, speed int) {
+	const maxSpeed = 10
 	if speed < 1 {
 		b.sendMessage(ctx, chatID, "❌ Speed must be at least 1.")
+		return
+	}
+	
+	if speed > maxSpeed {
+		b.sendMessage(ctx, chatID, fmt.Sprintf("❌ Speed must be at most %d (to prevent API spam).\n\nTry a value between 1 and %d.", maxSpeed, maxSpeed))
 		return
 	}
 
