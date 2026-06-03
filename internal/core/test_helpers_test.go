@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"io"
 	"testing"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
@@ -15,31 +14,39 @@ import (
 // Compile-time interface checks for service-interface mocks
 // ---------------------------------------------------------------------------
 
-var _ service.OllamaClient = (*mockOllamaClient)(nil)
+var _ service.FoundryClient = (*mockFoundryClient)(nil)
 var _ service.ContextBuilder = (*mockContextBuilder)(nil)
 var _ service.AntiSpoilerGuard = (*mockAntiSpoiler)(nil)
-var _ service.PDFParser = (*mockPDFParser)(nil)
-var _ service.BlobStorage = (*mockBlobStorage)(nil)
 
 // ---------------------------------------------------------------------------
-// mockOllamaClient implements service.OllamaClient
+// mockFoundryClient implements service.FoundryClient.
+//
+// Set Response to control what the next InvokeAgent returns. AgentCalls records
+// every invocation so tests can assert routing.
 // ---------------------------------------------------------------------------
 
-type mockOllamaClient struct {
-	Response  string
+type agentCall struct {
+	Name    string
+	Version string
+	Input   string
+}
+
+type mockFoundryClient struct {
+	Response  *service.AgentResponse
 	Err       error
 	Available bool
+	Calls     []agentCall
 }
 
-func (m *mockOllamaClient) Generate(_ context.Context, _, _ string) (string, error) {
+func (m *mockFoundryClient) InvokeAgent(_ context.Context, name, version, input string) (*service.AgentResponse, error) {
+	m.Calls = append(m.Calls, agentCall{Name: name, Version: version, Input: input})
+	if m.Response == nil {
+		return &service.AgentResponse{}, m.Err
+	}
 	return m.Response, m.Err
 }
 
-func (m *mockOllamaClient) Chat(_ context.Context, _ []service.ChatMessage) (string, error) {
-	return m.Response, m.Err
-}
-
-func (m *mockOllamaClient) IsAvailable(_ context.Context) (bool, error) {
+func (m *mockFoundryClient) IsAvailable(_ context.Context) (bool, error) {
 	return m.Available, nil
 }
 
@@ -75,37 +82,10 @@ func (m *mockAntiSpoiler) IsQuestionAboutFuture(_ context.Context, _, _ string) 
 }
 
 // ---------------------------------------------------------------------------
-// mockPDFParser implements service.PDFParser
-// ---------------------------------------------------------------------------
-
-type mockPDFParser struct {
-	Chunks []service.BookChunk
-	Err    error
-}
-
-func (m *mockPDFParser) ParsePDF(_ context.Context, _ string, _ int) ([]service.BookChunk, error) {
-	return m.Chunks, m.Err
-}
-
-// ---------------------------------------------------------------------------
-// mockBlobStorage implements service.BlobStorage
-// ---------------------------------------------------------------------------
-
-type mockBlobStorage struct {
-	URL string
-	Err error
-}
-
-func (m *mockBlobStorage) Upload(_ context.Context, _ string, _ io.Reader) (string, error) {
-	return m.URL, m.Err
-}
-
-// ---------------------------------------------------------------------------
 // Helper constructor functions
 // ---------------------------------------------------------------------------
 
 // newTestOrchestrator creates a fully-mocked BotOrchestrator for testing command handlers.
-// Returns the orchestrator plus individual mocks for assertion.
 func newTestOrchestrator(t *testing.T) (
 	*BotOrchestrator,
 	*testutil.MockMessagingClient,
@@ -123,16 +103,19 @@ func newTestOrchestrator(t *testing.T) (
 	cr := &testutil.MockChunkRepo{Chunks: map[string]*repository.BookChunk{}}
 	mr := &testutil.MockMessageRepo{}
 
-	mockOllama := &mockOllamaClient{Response: "AI response", Available: true}
+	qaClient := &mockFoundryClient{
+		Response:  &service.AgentResponse{Text: "AI response"},
+		Available: true,
+	}
+	routerClient := &mockFoundryClient{Available: true}
 	mockCtx := &mockContextBuilder{Context: "chapter 1 text"}
 	mockAS := &mockAntiSpoiler{IsSpoiler: false}
-	mockPDF := &mockPDFParser{}
-	mockBlob := &mockBlobStorage{}
 
-	qh := NewQueryHandler(mockOllama, mockCtx, mockAS)
+	qh := NewQueryHandler(qaClient, "QA", "test", mockCtx, mockAS)
 	bs := NewBookSender(mc, br, pr, mr)
-	bm := service.NewBookManager(mockPDF, br, cr, mockBlob, t.TempDir())
-	orch := NewBotOrchestrator(mc, ur, br, pr, qh, bs, bm)
+	bm := service.NewBookManager(br, cr)
+	router := NewIntentRouter(routerClient, "Router", "test")
+	orch := NewBotOrchestrator(mc, ur, br, pr, qh, bs, bm, router)
 
 	return orch, mc, ur, br, pr, cr
 }
@@ -159,16 +142,28 @@ func newTestSender(t *testing.T) (
 // newTestQueryHandler creates a mocked QueryHandler for testing AI query logic.
 func newTestQueryHandler(t *testing.T) (
 	*QueryHandler,
-	*mockOllamaClient,
+	*mockFoundryClient,
 	*mockContextBuilder,
 	*mockAntiSpoiler,
 ) {
 	t.Helper()
 
-	mockOllama := &mockOllamaClient{Response: "AI response", Available: true}
+	qaClient := &mockFoundryClient{
+		Response:  &service.AgentResponse{Text: "AI response"},
+		Available: true,
+	}
 	mockCtx := &mockContextBuilder{Context: "chapter 1 text"}
 	mockAS := &mockAntiSpoiler{IsSpoiler: false}
 
-	qh := NewQueryHandler(mockOllama, mockCtx, mockAS)
-	return qh, mockOllama, mockCtx, mockAS
+	qh := NewQueryHandler(qaClient, "QA", "test", mockCtx, mockAS)
+	return qh, qaClient, mockCtx, mockAS
+}
+
+// setRouter swaps the router's underlying client to make it return a specific tool call or text.
+func setRouter(orch *BotOrchestrator, call *service.ToolCall) {
+	resp := &service.AgentResponse{}
+	if call != nil {
+		resp.ToolCall = call
+	}
+	orch.router = NewIntentRouter(&mockFoundryClient{Response: resp, Available: true}, "Router", "test")
 }

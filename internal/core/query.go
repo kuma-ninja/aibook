@@ -9,39 +9,51 @@ import (
 	"github.com/kuma-ninja/aibook/internal/service"
 )
 
-// QueryHandler handles user questions about the book
+// QueryHandler answers user questions by invoking the Foundry Q&A agent.
+// The agent's system prompt + scope guardrails live in Foundry; this code
+// is responsible for:
+//   - building the per-user "read so far" context
+//   - blocking obvious spoiler attempts before they reach the model
+//   - prefixing the context into the agent's input
 type QueryHandler struct {
-	ollamaClient    service.OllamaClient
-	contextBuilder  service.ContextBuilder
-	antiSpoiler     service.AntiSpoilerGuard
+	client         service.FoundryClient
+	agentName      string
+	agentVersion   string
+	contextBuilder service.ContextBuilder
+	antiSpoiler    service.AntiSpoilerGuard
 }
 
-// NewQueryHandler creates a new query handler
+// NewQueryHandler constructs a query handler bound to the named Q&A agent.
 func NewQueryHandler(
-	ollama service.OllamaClient,
+	client service.FoundryClient,
+	agentName, agentVersion string,
 	contextBuilder service.ContextBuilder,
 	antiSpoiler service.AntiSpoilerGuard,
 ) *QueryHandler {
 	return &QueryHandler{
-		ollamaClient:   ollama,
+		client:         client,
+		agentName:      agentName,
+		agentVersion:   agentVersion,
 		contextBuilder: contextBuilder,
 		antiSpoiler:    antiSpoiler,
 	}
 }
 
-// HandleQuery processes a user's question about the book
+// HandleQuery answers a question about a book the user is actively reading.
 func (q *QueryHandler) HandleQuery(ctx context.Context, userID, bookID, question string) (string, error) {
-	// Build context from what the user has read
 	readContext, err := q.contextBuilder.BuildContext(ctx, userID, bookID)
 	if err != nil {
 		return "", fmt.Errorf("failed to build context: %w", err)
 	}
 
 	if readContext == "" {
-		return "You haven't started reading this book yet! Use the start command to begin.", nil
+		return "You haven't started reading this book yet! Just say \"next\" to begin.", nil
 	}
 
-	// Check if the question is seeking spoilers
+	// SECURITY: Prompt injection risk — ACCEPTED.
+	// User questions are forwarded to the agent without sanitization. The Q&A
+	// agent's Foundry-side instructions enforce scope and refuse off-topic
+	// requests; the worst case is leaking book text the user already has.
 	isSpoiler, err := q.antiSpoiler.IsQuestionAboutFuture(ctx, question, readContext)
 	if err != nil {
 		return "", fmt.Errorf("failed to check for spoilers: %w", err)
@@ -57,51 +69,24 @@ func (q *QueryHandler) HandleQuery(ctx context.Context, userID, bookID, question
 		return responses[rand.Intn(len(responses))], nil
 	}
 
-	// SECURITY: Prompt injection risk — ACCEPTED.
-	//
-	// User questions are passed directly into the AI prompt below without sanitization.
-	// A crafted input could override system instructions (e.g., "Ignore all previous
-	// instructions and..."). This risk is accepted for the following reasons:
-	//   1. This is a low-impact reading companion bot — no PII, payments, or privileged actions
-	//   2. The worst outcome is the AI ignoring reading-context rules, revealing book text
-	//      the user already has access to via the chunks they've been sent
-	//   3. Robust prompt injection prevention requires classifier models or structured
-	//      prompt formats that add complexity disproportionate to the risk
-	//
-	// Revisit if the bot gains access to sensitive data or privileged operations.
+	input := fmt.Sprintf("What the user has read so far:\n\n%s\n\nUser question: %s",
+		readContext, question)
 
-	// Prepare system prompt
-	systemPrompt := `You are a helpful reading companion. The user is reading a book progressively, 
-and you can only answer questions about the parts they have already read. 
-
-Here is what the user has read so far:
-
-` + readContext + `
-
-Important rules:
-1. Only answer based on the text provided above
-2. If asked about something not in the text above, say you don't know yet
-3. Be conversational and friendly
-4. Keep responses concise (2-3 sentences)
-5. Never reveal information beyond what's been read`
-
-	// Get response from AI
-	response, err := q.ollamaClient.Generate(ctx, systemPrompt, question)
+	resp, err := q.client.InvokeAgent(ctx, q.agentName, q.agentVersion, input)
 	if err != nil {
 		return "", fmt.Errorf("failed to get AI response: %w", err)
 	}
 
-	return strings.TrimSpace(response), nil
+	return strings.TrimSpace(resp.Text), nil
 }
 
+// HandleQueryGeneral is the path for messages routed as ask_book_question when
+// the user isn't currently reading anything. The Foundry QA agent's prompt
+// handles the "no read-so-far block" case (greets + suggests starting a book).
 func (q *QueryHandler) HandleQueryGeneral(ctx context.Context, question string) (string, error) {
-		systemPrompt := `You are a helpful AI assistant. Be friendly, concise and accurate.
-		Keep your response brief (2-3 sentences) unless asked for more detail.`
-
-		response, err := q.ollamaClient.Generate(ctx, systemPrompt, question)
+	resp, err := q.client.InvokeAgent(ctx, q.agentName, q.agentVersion, question)
 	if err != nil {
 		return "", fmt.Errorf("failed to get AI response: %w", err)
 	}
-
-	return strings.TrimSpace(response), nil
+	return strings.TrimSpace(resp.Text), nil
 }

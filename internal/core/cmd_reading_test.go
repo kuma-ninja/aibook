@@ -16,54 +16,25 @@ import (
 // cmdStartReading
 // ---------------------------------------------------------------------------
 
-func TestCmdStartReading_NoBookID(t *testing.T) {
-	orch, mc, ur, _, _, _ := newTestOrchestrator(t)
-	ctx := context.Background()
-	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
-	ur.Users[user.ID] = user
-
-	orch.cmdStartReading(ctx, user, "chat1", []string{"start"})
-
-	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "Usage")
-	assert.Contains(t, mc.SentMessages[0].Text, "!start <book-id>")
-}
-
-func TestCmdStartReading_BookNotFound(t *testing.T) {
-	orch, mc, ur, _, _, _ := newTestOrchestrator(t)
-	ctx := context.Background()
-	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
-	ur.Users[user.ID] = user
-
-	// br.Books is empty, so GetBook will fail
-	orch.cmdStartReading(ctx, user, "chat1", []string{"start", "nonexistent"})
-
-	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "Book not found")
-}
-
 func TestCmdStartReading_NewSession(t *testing.T) {
 	orch, mc, ur, br, pr, cr := newTestOrchestrator(t)
 	ctx := context.Background()
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
 	ur.Users[user.ID] = user
 
-	// Add book and chunk
-	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 5}
+	book := &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 5}
+	br.Books["b1"] = book
 	cr.Chunks["b1:0"] = &repository.BookChunk{ID: "c1", BookID: "b1", ChunkNumber: 0, Text: "Chapter 1"}
 
-	orch.cmdStartReading(ctx, user, "chat1", []string{"start", "b1"})
+	orch.cmdStartReading(ctx, user, "chat1", book)
 
-	// Verify messages were sent
 	require.True(t, len(mc.SentMessages) >= 1, "expected at least one sent message")
 
-	// Check that "Started Reading" and "Test Book" appear somewhere in the messages
 	allText := joinMessages(mc.SentMessages)
 	assert.Contains(t, allText, "Started Reading")
 	assert.Contains(t, allText, "Test Book")
 	assert.Contains(t, allText, "Chapter 1")
 
-	// Progress was created
 	_, exists := pr.Progresses["u1:b1"]
 	assert.True(t, exists, "progress should be created for user+book")
 }
@@ -74,13 +45,14 @@ func TestCmdStartReading_ResumePaused(t *testing.T) {
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
 	ur.Users[user.ID] = user
 
-	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 10}
+	book := &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 10}
+	br.Books["b1"] = book
 	pr.Progresses["u1:b1"] = &repository.ReadingProgress{
 		ID: "p1", UserID: "u1", BookID: "b1",
 		CurrentChunk: 3, IsPaused: true, ReadingSpeed: 1,
 	}
 
-	orch.cmdStartReading(ctx, user, "chat1", []string{"start", "b1"})
+	orch.cmdStartReading(ctx, user, "chat1", book)
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
@@ -93,13 +65,14 @@ func TestCmdStartReading_AlreadyActive(t *testing.T) {
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
 	ur.Users[user.ID] = user
 
-	br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 10}
+	book := &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 10}
+	br.Books["b1"] = book
 	pr.Progresses["u1:b1"] = &repository.ReadingProgress{
 		ID: "p1", UserID: "u1", BookID: "b1",
 		CurrentChunk: 3, IsPaused: false, ReadingSpeed: 1,
 	}
 
-	orch.cmdStartReading(ctx, user, "chat1", []string{"start", "b1"})
+	orch.cmdStartReading(ctx, user, "chat1", book)
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
@@ -305,34 +278,24 @@ func TestCmdResumeReading_MultiplePaused(t *testing.T) {
 func TestCmdSetSpeed(t *testing.T) {
 	tests := []struct {
 		name         string
-		parts        []string
+		speed        int
 		setupActive  bool
 		wantContains string
 	}{
 		{
-			name:         "no arg",
-			parts:        []string{"speed"},
-			wantContains: "Usage",
-		},
-		{
-			name:         "invalid",
-			parts:        []string{"speed", "abc"},
-			wantContains: "Invalid speed",
-		},
-		{
 			name:         "zero",
-			parts:        []string{"speed", "0"},
+			speed:        0,
 			wantContains: "at least 1",
 		},
 		{
 			name:         "no active reading",
-			parts:        []string{"speed", "3"},
+			speed:        3,
 			setupActive:  false,
 			wantContains: "not currently reading",
 		},
 		{
 			name:         "success",
-			parts:        []string{"speed", "3"},
+			speed:        3,
 			setupActive:  true,
 			wantContains: "Speed Updated",
 		},
@@ -357,7 +320,7 @@ func TestCmdSetSpeed(t *testing.T) {
 				pr.ActiveByUser = nil
 			}
 
-			orch.cmdSetSpeed(ctx, user, "chat1", tt.parts)
+			orch.cmdSetSpeed(ctx, user, "chat1", tt.speed)
 
 			require.NotEmpty(t, mc.SentMessages, "expected at least one message")
 			allText := joinMessages(mc.SentMessages)

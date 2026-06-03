@@ -3,95 +3,138 @@ package core
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
+	"github.com/kuma-ninja/aibook/internal/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // ---------------------------------------------------------------------------
-// handleCommand routing
+// dispatchIntent routing
 // ---------------------------------------------------------------------------
 
-func TestHandleCommand_Routing(t *testing.T) {
+func TestDispatchIntent_Routing(t *testing.T) {
 	tests := []struct {
 		name         string
-		text         string
-		setup        func(orch *BotOrchestrator, ur *repository.User, br *repository.Book)
+		intent       *service.ToolCall
+		seedBooks    bool
 		wantContains string
 	}{
 		{
 			name:         "help",
-			text:         "!help",
-			wantContains: "AIBook Bot Commands",
+			intent:       &service.ToolCall{Name: IntentHelp},
+			wantContains: "AIBook Bot",
 		},
 		{
-			name:         "books empty",
-			text:         "!books",
+			name:         "list books empty",
+			intent:       &service.ToolCall{Name: IntentListBooks},
 			wantContains: "No books available",
 		},
 		{
-			name: "books with books",
-			text: "!books",
-			setup: func(_ *BotOrchestrator, _ *repository.User, br *repository.Book) {
-				// br will be set up outside via mock
-			},
+			name:         "list books with books",
+			intent:       &service.ToolCall{Name: IntentListBooks},
+			seedBooks:    true,
 			wantContains: "Test Book",
 		},
 		{
-			name:         "unknown command",
-			text:         "!foobar",
-			wantContains: "Unknown command",
-		},
-		{
 			name:         "status no readings",
-			text:         "!status",
+			intent:       &service.ToolCall{Name: IntentStatus},
 			wantContains: "No Active Reading",
 		},
 		{
-			name:         "speed no arg",
-			text:         "!speed",
-			wantContains: "Usage",
+			name: "start no title",
+			intent: &service.ToolCall{
+				Name:      IntentStart,
+				Arguments: map[string]any{"book_title": ""},
+			},
+			wantContains: "Which book",
+		},
+		{
+			name: "start unknown title",
+			intent: &service.ToolCall{
+				Name:      IntentStart,
+				Arguments: map[string]any{"book_title": "nonexistent"},
+			},
+			wantContains: "couldn't find",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			orch, mc, ur, br, pr, _ := newTestOrchestrator(t)
+			orch, mc, ur, br, _, _ := newTestOrchestrator(t)
 			ctx := context.Background()
 
-			// Create a test user for commands that need it
 			user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
 			ur.Users[user.ID] = user
 			ur.GetByChatIDUser = user
 
-			// Special setup for "books with books"
-			if tt.name == "books with books" {
+			if tt.seedBooks {
 				br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", TotalChunks: 10}
 			}
 
-			// Make progress repo return empty for status/speed tests
-			pr.ActiveByUser = nil
-
-			msg := adapters.IncomingMessage{
-				ChatID:    "chat1",
-				UserID:    "u1",
-				Username:  "testuser",
-				Text:      tt.text,
-				Platform:  adapters.PlatformDiscord,
-				IsCommand: true,
-			}
-
-			orch.handleCommand(ctx, user, msg)
+			orch.dispatchIntent(ctx, user, "chat1", tt.intent)
 
 			require.NotEmpty(t, mc.SentMessages, "expected at least one sent message")
-			assert.Contains(t, mc.SentMessages[0].Text, tt.wantContains,
-				"sent message should contain %q", tt.wantContains)
+			assert.Contains(t, mc.SentMessages[0].Text, tt.wantContains)
 		})
 	}
+}
+
+// ---------------------------------------------------------------------------
+// handleStartIntent fuzzy matching
+// ---------------------------------------------------------------------------
+
+func TestHandleStartIntent_AmbiguousMatch(t *testing.T) {
+	orch, mc, ur, br, _, _ := newTestOrchestrator(t)
+	ctx := context.Background()
+
+	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
+	ur.Users[user.ID] = user
+
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "The Hobbit", Author: "Tolkien", TotalChunks: 5}
+	br.Books["b2"] = &repository.Book{ID: "b2", Title: "The Lord of the Rings", Author: "Tolkien", TotalChunks: 50}
+
+	orch.handleStartIntent(ctx, user, "chat1", "the")
+
+	require.NotEmpty(t, mc.SentMessages)
+	text := mc.SentMessages[0].Text
+	assert.Contains(t, text, "Multiple books match")
+	assert.Contains(t, text, "The Hobbit")
+	assert.Contains(t, text, "The Lord of the Rings")
+}
+
+// ---------------------------------------------------------------------------
+// matchBooks
+// ---------------------------------------------------------------------------
+
+func TestMatchBooks(t *testing.T) {
+	books := []*repository.Book{
+		{ID: "b1", Title: "Harry Potter and the Philosopher's Stone"},
+		{ID: "b2", Title: "Harry Potter and the Chamber of Secrets"},
+		{ID: "b3", Title: "Dune"},
+	}
+
+	t.Run("substring matches multiple", func(t *testing.T) {
+		got := matchBooks(books, "harry")
+		assert.Len(t, got, 2)
+	})
+
+	t.Run("exact match wins over substring", func(t *testing.T) {
+		got := matchBooks(books, "dune")
+		require.Len(t, got, 1)
+		assert.Equal(t, "b3", got[0].ID)
+	})
+
+	t.Run("empty query returns nothing", func(t *testing.T) {
+		assert.Nil(t, matchBooks(books, ""))
+	})
+
+	t.Run("no match returns nothing", func(t *testing.T) {
+		assert.Empty(t, matchBooks(books, "moby dick"))
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -115,8 +158,6 @@ func TestGetOrCreateUser_ExistingUser(t *testing.T) {
 	user, err := orch.getOrCreateUser(ctx, msg)
 	require.NoError(t, err)
 	assert.Equal(t, existingUser.ID, user.ID)
-	// Verify no new user was created (Users map should still be empty since
-	// GetByChatID returns the existing user without hitting Create)
 	assert.Empty(t, ur.Users, "no user should have been created")
 }
 
@@ -124,7 +165,6 @@ func TestGetOrCreateUser_NewUser(t *testing.T) {
 	orch, _, ur, _, _, _ := newTestOrchestrator(t)
 	ctx := context.Background()
 
-	// GetByChatID will return error → triggers Create path
 	ur.GetByChatIDErr = fmt.Errorf("user not found")
 
 	msg := adapters.IncomingMessage{
@@ -138,7 +178,6 @@ func TestGetOrCreateUser_NewUser(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "chat1", user.ChatID)
 	assert.Equal(t, "discord", user.Platform)
-	// Verify the user was added to the mock store via Create
 	assert.Len(t, ur.Users, 1, "one user should have been created")
 }
 
@@ -161,82 +200,64 @@ func TestGetOrCreateUser_CreateError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// handleMessage routing (command, file upload, question)
+// handleMessage end-to-end via mock router
 // ---------------------------------------------------------------------------
 
-func TestHandleMessage_RoutesToCommand(t *testing.T) {
+func TestHandleMessage_RoutesViaRouter(t *testing.T) {
 	orch, mc, ur, _, _, _ := newTestOrchestrator(t)
 
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
 	ur.GetByChatIDUser = user
 
-	msg := adapters.IncomingMessage{
-		ChatID:    "chat1",
-		UserID:    "u1",
-		Username:  "testuser",
-		Text:      "!help",
-		Platform:  adapters.PlatformDiscord,
-		IsCommand: true,
-	}
+	setRouter(orch, &service.ToolCall{Name: IntentHelp})
 
-	orch.handleMessage(msg)
-
-	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "AIBook Bot Commands")
-}
-
-func TestHandleMessage_RoutesToFileUpload(t *testing.T) {
-	orch, mc, ur, _, _, _ := newTestOrchestrator(t)
-
-	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
-	ur.GetByChatIDUser = user
-
-	msg := adapters.IncomingMessage{
+	orch.handleMessage(adapters.IncomingMessage{
 		ChatID:   "chat1",
 		UserID:   "u1",
 		Username: "testuser",
-		Text:     "",
+		Text:     "what can you do?",
 		Platform: adapters.PlatformDiscord,
-		FileUpload: &adapters.FileUpload{
-			Filename: "book.pdf",
-			URL:      "https://evil.com/book.pdf",
-			MimeType: "application/pdf",
-			Size:     1000,
-		},
-	}
-
-	orch.handleMessage(msg)
+	})
 
 	require.NotEmpty(t, mc.SentMessages)
-	// The SSRF blocker should reject the evil.com host
-	found := false
-	for _, m := range mc.SentMessages {
-		if strings.Contains(strings.ToLower(m.Text), "blocked") {
-			found = true
-			break
-		}
-	}
-	assert.True(t, found, "expected 'blocked' in sent messages, got: %v", mc.SentMessages)
+	assert.Contains(t, mc.SentMessages[0].Text, "AIBook Bot")
 }
 
-func TestHandleMessage_RoutesToQuestion(t *testing.T) {
+func TestHandleMessage_FallsBackToQuestionOnNilCall(t *testing.T) {
+	orch, mc, ur, _, pr, _ := newTestOrchestrator(t)
+
+	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
+	ur.GetByChatIDUser = user
+	pr.ActiveByUser = nil
+
+	// Router returns nil → orchestrator should treat the message as a question.
+	setRouter(orch, nil)
+
+	orch.handleMessage(adapters.IncomingMessage{
+		ChatID:   "chat1",
+		UserID:   "u1",
+		Username: "testuser",
+		Text:     "tell me a joke",
+		Platform: adapters.PlatformDiscord,
+	})
+
+	require.NotEmpty(t, mc.SentMessages)
+	assert.Contains(t, mc.SentMessages[0].Text, "AI response")
+}
+
+func TestHandleMessage_EmptyTextIgnored(t *testing.T) {
 	orch, mc, ur, _, _, _ := newTestOrchestrator(t)
 
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
 	ur.GetByChatIDUser = user
 
-	msg := adapters.IncomingMessage{
+	orch.handleMessage(adapters.IncomingMessage{
 		ChatID:   "chat1",
 		UserID:   "u1",
 		Username: "testuser",
-		Text:     "What is this book about?",
+		Text:     "   ",
 		Platform: adapters.PlatformDiscord,
-	}
+	})
 
-	orch.handleMessage(msg)
-
-	require.NotEmpty(t, mc.SentMessages)
-	// Since no active reading, it goes to HandleQueryGeneral and gets "AI response" from mock
-	assert.Contains(t, mc.SentMessages[0].Text, "AI response",
-		"expected AI response from mock ollama client")
+	assert.Empty(t, mc.SentMessages, "empty text should produce no messages")
 }

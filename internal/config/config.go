@@ -20,29 +20,22 @@ type Config struct {
 	WhatsAppVerifyToken   string
 	WhatsAppAppSecret     string
 
-	// Ollama configuration (used when AZURE_OPENAI_ENDPOINT is not set)
-	OllamaHost  string
-	OllamaModel string
-
-	// Azure AI Foundry / Azure OpenAI configuration (takes priority over Ollama)
-	AzureOpenAIEndpoint   string
-	AzureOpenAIKey        string
-	AzureOpenAIDeployment string
-	AzureOpenAIAPIVersion string
+	// Azure AI Foundry Agent Service (required)
+	AzureAIProjectEndpoint string // e.g. https://<res>.services.ai.azure.com/api/projects/<proj>
+	AzureAIKey             string // api-key (or use Entra ID via DefaultAzureCredential — not yet wired)
+	AzureRouterAgentName   string
+	AzureRouterAgentVersion string // optional; empty means "latest"
+	AzureQAAgentName       string
+	AzureQAAgentVersion    string // optional; empty means "latest"
 
 	// Database configuration (PostgreSQL)
 	DatabaseURL string
-
-	// Azure Blob Storage (optional — skipped if empty)
-	AzureStorageConnectionString string
-	AzureStorageContainer        string
 
 	// Application configuration
 	Environment string
 	LogLevel    string
 
 	// Book reading configuration
-	DefaultChunkSize      int // Characters per chunk
 	DefaultReadingSpeed   int // Messages per minute
 	MaxConcurrentReadings int // Max users reading simultaneously
 	ContextWindowChunks   int // Max chunks to include in AI context window
@@ -51,24 +44,21 @@ type Config struct {
 // LoadConfig loads configuration from environment variables
 func LoadConfig() (*Config, error) {
 	cfg := &Config{
-		DiscordBotToken:       getEnv("DISCORD_BOT_TOKEN", ""),
-		TelegramBotToken:      getEnv("TELEGRAM_BOT_TOKEN", ""),
-		WhatsAppAccessToken:   getEnv("WHATSAPP_ACCESS_TOKEN", ""),
-		WhatsAppPhoneNumberID: getEnv("WHATSAPP_PHONE_NUMBER_ID", ""),
-		WhatsAppVerifyToken:   getEnv("WHATSAPP_VERIFY_TOKEN", ""),
-		WhatsAppAppSecret:     getEnv("WHATSAPP_APP_SECRET", ""),
-		OllamaHost:            getEnv("OLLAMA_HOST", "http://localhost:11434"),
-		OllamaModel:           getEnv("OLLAMA_MODEL", "llama3.2:3b"),
-		AzureOpenAIEndpoint:   getEnv("AZURE_OPENAI_ENDPOINT", ""),
-		AzureOpenAIKey:        getEnv("AZURE_OPENAI_KEY", ""),
-		AzureOpenAIDeployment: getEnv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-mini"),
-		AzureOpenAIAPIVersion: getEnv("AZURE_OPENAI_API_VERSION", "2024-02-01"),
-		DatabaseURL:                  getEnv("DATABASE_URL", ""),
-		AzureStorageConnectionString: getEnv("AZURE_STORAGE_CONNECTION_STRING", ""),
-		AzureStorageContainer:        getEnv("AZURE_STORAGE_CONTAINER", "books"),
+		DiscordBotToken:         getEnv("DISCORD_BOT_TOKEN", ""),
+		TelegramBotToken:        getEnv("TELEGRAM_BOT_TOKEN", ""),
+		WhatsAppAccessToken:     getEnv("WHATSAPP_ACCESS_TOKEN", ""),
+		WhatsAppPhoneNumberID:   getEnv("WHATSAPP_PHONE_NUMBER_ID", ""),
+		WhatsAppVerifyToken:     getEnv("WHATSAPP_VERIFY_TOKEN", ""),
+		WhatsAppAppSecret:       getEnv("WHATSAPP_APP_SECRET", ""),
+		AzureAIProjectEndpoint:  getEnv("AZURE_AI_PROJECT_ENDPOINT", ""),
+		AzureAIKey:              getEnv("AZURE_AI_KEY", getEnv("AZURE_OPENAI_KEY", "")),
+		AzureRouterAgentName:    getEnv("AZURE_ROUTER_AGENT_NAME", "Router"),
+		AzureRouterAgentVersion: getEnv("AZURE_ROUTER_AGENT_VERSION", ""),
+		AzureQAAgentName:        getEnv("AZURE_QA_AGENT_NAME", "QA"),
+		AzureQAAgentVersion:     getEnv("AZURE_QA_AGENT_VERSION", ""),
+		DatabaseURL:           getEnv("DATABASE_URL", ""),
 		Environment:           getEnv("ENVIRONMENT", "development"),
 		LogLevel:              getEnv("LOG_LEVEL", "info"),
-		DefaultChunkSize:      getEnvAsInt("DEFAULT_CHUNK_SIZE", 500),
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
 		ContextWindowChunks:   getEnvAsInt("CONTEXT_WINDOW_CHUNKS", 50),
@@ -102,8 +92,11 @@ func LoadConfig() (*Config, error) {
 		return nil, fmt.Errorf("DATABASE_URL is required")
 	}
 
-	if cfg.AzureOpenAIEndpoint == "" && cfg.OllamaHost == "" {
-		return nil, fmt.Errorf("either AZURE_OPENAI_ENDPOINT or OLLAMA_HOST must be set")
+	if cfg.AzureAIProjectEndpoint == "" {
+		return nil, fmt.Errorf("AZURE_AI_PROJECT_ENDPOINT is required (Foundry project endpoint)")
+	}
+	if cfg.AzureAIKey == "" {
+		return nil, fmt.Errorf("AZURE_AI_KEY (or AZURE_OPENAI_KEY) is required")
 	}
 
 	return cfg, nil
