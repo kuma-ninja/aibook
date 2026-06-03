@@ -5,15 +5,13 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
-	"github.com/kuma-ninja/aibook/internal/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // ---------------------------------------------------------------------------
-// handleQuestion
+// handleQuestionText
 // ---------------------------------------------------------------------------
 
 func TestHandleQuestion_WithActiveReading(t *testing.T) {
@@ -29,18 +27,9 @@ func TestHandleQuestion_WithActiveReading(t *testing.T) {
 		{ID: "p1", BookID: "b1", UserID: "u1", CurrentChunk: 3, ReadingSpeed: 1},
 	}
 
-	msg := adapters.IncomingMessage{
-		ChatID:   "chat1",
-		UserID:   "u1",
-		Username: "testuser",
-		Text:     "What happened?",
-		Platform: adapters.PlatformDiscord,
-	}
-
-	orch.handleQuestion(ctx, user, msg)
+	orch.handleQuestionText(ctx, user, "chat1", "What happened?")
 
 	require.NotEmpty(t, mc.SentMessages)
-	// Book-context responses are prefixed with "📚"
 	assert.Contains(t, mc.SentMessages[0].Text, "📚",
 		"expected book-context prefix")
 }
@@ -54,18 +43,9 @@ func TestHandleQuestion_NoActiveReading(t *testing.T) {
 	ur.GetByChatIDUser = user
 	pr.ActiveByUser = nil
 
-	msg := adapters.IncomingMessage{
-		ChatID:   "chat1",
-		UserID:   "u1",
-		Username: "testuser",
-		Text:     "Hello AI",
-		Platform: adapters.PlatformDiscord,
-	}
-
-	orch.handleQuestion(ctx, user, msg)
+	orch.handleQuestionText(ctx, user, "chat1", "Hello AI")
 
 	require.NotEmpty(t, mc.SentMessages)
-	// General AI responses are prefixed with "🤖"
 	assert.Contains(t, mc.SentMessages[0].Text, "🤖",
 		"expected general AI prefix")
 }
@@ -74,9 +54,8 @@ func TestHandleQuestion_AIErrorWithBookContext(t *testing.T) {
 	orch, mc, ur, br, pr, _ := newTestOrchestrator(t)
 	ctx := context.Background()
 
-	// Override queryHandler with error-producing ollama mock
-	errOllama := &mockOllamaClient{Err: fmt.Errorf("connection refused")}
-	orch.queryHandler = NewQueryHandler(errOllama, &mockContextBuilder{Context: "text"}, &mockAntiSpoiler{})
+	errClient := &mockFoundryClient{Err: fmt.Errorf("connection refused")}
+	orch.queryHandler = NewQueryHandler(errClient, "QA", "test", &mockContextBuilder{Context: "text"}, &mockAntiSpoiler{})
 
 	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord", Username: "testuser"}
 	ur.Users[user.ID] = user
@@ -87,15 +66,7 @@ func TestHandleQuestion_AIErrorWithBookContext(t *testing.T) {
 		{ID: "p1", BookID: "b1", UserID: "u1", CurrentChunk: 3, ReadingSpeed: 1},
 	}
 
-	msg := adapters.IncomingMessage{
-		ChatID:   "chat1",
-		UserID:   "u1",
-		Username: "testuser",
-		Text:     "What happened?",
-		Platform: adapters.PlatformDiscord,
-	}
-
-	orch.handleQuestion(ctx, user, msg)
+	orch.handleQuestionText(ctx, user, "chat1", "What happened?")
 
 	require.NotEmpty(t, mc.SentMessages)
 	assert.Contains(t, mc.SentMessages[0].Text, "Failed to process question",
@@ -194,7 +165,3 @@ func TestCmdStatus_OnlyPausedSessions(t *testing.T) {
 	assert.Contains(t, response, "3/10")
 	assert.Contains(t, response, "Paused")
 }
-
-// Ensure service import is consumed. The mockOllamaClient type in test_helpers_test.go
-// already has a compile-time interface check; this blank reference keeps the import valid.
-var _ service.OllamaClient = (*mockOllamaClient)(nil)

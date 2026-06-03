@@ -6,51 +6,48 @@ import (
 	"log"
 	"strings"
 
-	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
 )
 
-// handleQuestion processes user questions using the query handler
-func (b *BotOrchestrator) handleQuestion(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	log.Printf("🤔 Processing question from %s: %s", user.Username, msg.Text)
+// handleQuestionText processes a user question routed via ask_book_question.
+func (b *BotOrchestrator) handleQuestionText(ctx context.Context, user *repository.User, chatID, question string) {
+	log.Printf("🤔 Processing question from %s: %s", user.Username, question)
 
 	// Check if user is currently reading a book
 	activeReadings, err := b.progressRepo.GetActiveReadingsByUser(ctx, user.ID)
 	if err == nil && len(activeReadings) > 0 {
 		p := activeReadings[0]
-		// User is reading a book - use book context!
 		log.Printf("📚 User is reading book %s, using book context", p.BookID)
 
-		response, err := b.queryHandler.HandleQuery(ctx, user.ID, p.BookID, msg.Text)
+		response, err := b.queryHandler.HandleQuery(ctx, user.ID, p.BookID, question)
 		if err != nil {
 			log.Printf("❌ AI Error with book context: %v", err)
-			b.sendError(ctx, msg.ChatID, "Failed to process question with book context")
+			b.sendError(ctx, chatID, "Failed to process question with book context")
 			return
 		}
 
-		b.sendMessage(ctx, msg.ChatID, "📚 "+response)
+		b.sendMessage(ctx, chatID, "📚 "+response)
 		return
 	}
 
-	// No active reading - use general AI
 	log.Printf("💬 No active reading, using general AI")
-	response, err := b.queryHandler.HandleQueryGeneral(ctx, msg.Text)
+	response, err := b.queryHandler.HandleQueryGeneral(ctx, question)
 	if err != nil {
 		log.Printf("❌ AI Error: %v", err)
 
 		errorMsg := fmt.Sprintf(`❌ **AI Error**
 
-I couldn't process your question. Make sure Ollama is running!
+I couldn't process your question right now.
 
 Error: %v
 
-Type \"!help\" for available commands.`, err)
+Say "help" to see what I can do.`, err)
 
-		b.sendMessage(ctx, msg.ChatID, errorMsg)
+		b.sendMessage(ctx, chatID, errorMsg)
 		return
 	}
 
-	b.sendMessage(ctx, msg.ChatID, "🤖 "+response)
+	b.sendMessage(ctx, chatID, "🤖 "+response)
 }
 
 func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
@@ -72,7 +69,7 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 	userReadings := append(activeReadings, pausedReadings...)
 
 	if len(userReadings) == 0 {
-		b.sendMessage(ctx, chatID, "📊 **No Active Reading Sessions**\n\nYou're not currently reading any books.\nUse `!books` to see available books and `!start <book-id>` to begin!")
+		b.sendMessage(ctx, chatID, "📊 **No Active Reading Sessions**\n\nYou're not currently reading any books.\nSay \"list books\" to see what's available, then \"start <book title>\".")
 		return
 	}
 
@@ -101,7 +98,7 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 		fmt.Fprintf(&response, "  Speed: %d message(s) at a time\n\n", progress.ReadingSpeed)
 	}
 
-	response.WriteString("Use `!next` to continue reading!")
+	response.WriteString("Just say \"next\" to continue reading!")
 
 	b.sendMessage(ctx, chatID, response.String())
 }

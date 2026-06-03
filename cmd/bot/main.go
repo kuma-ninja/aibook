@@ -56,38 +56,28 @@ func main() {
 	progressRepo := repository.NewProgressRepository(db.DB)
 	messageRepo := repository.NewMessageRepository(db.DB)
 
-	// Initialize blob storage (optional — skipped if not configured)
-	var blobStorage service.BlobStorage
-	if cfg.AzureStorageConnectionString != "" {
-		bs, err := service.NewAzureBlobStorage(cfg.AzureStorageConnectionString, cfg.AzureStorageContainer)
-		if err != nil {
-			log.Fatalf("Failed to initialize blob storage: %v", err)
-		}
-		blobStorage = bs
-		fmt.Println("  Blob storage: Azure Blob Storage")
-	} else {
-		fmt.Println("  Blob storage: disabled (AZURE_STORAGE_CONNECTION_STRING not set)")
-	}
-
 	// Initialize services
-	pdfParser := service.NewPDFParser(cfg.DefaultChunkSize)
-	aiClient := createAIClient(cfg)
+	foundryClient := service.NewFoundryAgentService(cfg.AzureAIProjectEndpoint, cfg.AzureAIKey)
+	fmt.Printf("  🤖 Router agent: %s (v%s)\n", cfg.AzureRouterAgentName, agentVersionLabel(cfg.AzureRouterAgentVersion))
+	fmt.Printf("  🤖 Q&A agent:    %s (v%s)\n", cfg.AzureQAAgentName, agentVersionLabel(cfg.AzureQAAgentVersion))
+
 	antiSpoiler := service.NewAntiSpoilerGuard(messageRepo, chunkRepo)
 	contextBuilder := service.NewContextBuilder(progressRepo, chunkRepo, cfg.ContextWindowChunks)
-	bookManager := service.NewBookManager(pdfParser, bookRepo, chunkRepo, blobStorage, "./books")
+	bookManager := service.NewBookManager(bookRepo, chunkRepo)
 
 	// Initialize core components
-	queryHandler := core.NewQueryHandler(aiClient, contextBuilder, antiSpoiler)
+	queryHandler := core.NewQueryHandler(foundryClient, cfg.AzureQAAgentName, cfg.AzureQAAgentVersion, contextBuilder, antiSpoiler)
+	intentRouter := core.NewIntentRouter(foundryClient, cfg.AzureRouterAgentName, cfg.AzureRouterAgentVersion)
 
 	fmt.Println("✅ Services initialized")
 
-	// Check AI backend availability
+	// Check Foundry availability
 	ctx := context.Background()
-	available, err := aiClient.IsAvailable(ctx)
+	available, err := foundryClient.IsAvailable(ctx)
 	if err != nil || !available {
-		log.Printf("⚠️  AI backend may not be available: %v", err)
+		log.Printf("⚠️  Foundry endpoint may not be available: %v", err)
 	} else {
-		fmt.Println("✅ AI backend is available")
+		fmt.Println("✅ Foundry endpoint is available")
 	}
 
 	// Create messaging adapters (one per configured platform)
@@ -110,6 +100,7 @@ func main() {
 			queryHandler,
 			bookSender,
 			bookManager,
+			intentRouter,
 		)
 
 		if err := bot.Start(ctx); err != nil {
@@ -120,7 +111,6 @@ func main() {
 	}
 
 	fmt.Println("✅ Bot is running! Press Ctrl+C to stop.")
-	fmt.Println("   Place PDF files in ./books/ folder")
 
 	// Health check server (per D-01: goroutine in main, per D-02: port 8080)
 	healthMux := http.NewServeMux()
@@ -217,19 +207,12 @@ func main() {
 	fmt.Println("👋 Goodbye!")
 }
 
-// createAIClient picks Azure OpenAI if configured, otherwise falls back to Ollama
-func createAIClient(cfg *config.Config) service.OllamaClient {
-	if cfg.AzureOpenAIEndpoint != "" {
-		fmt.Printf("  🤖 AI: Azure OpenAI (%s)\n", cfg.AzureOpenAIDeployment)
-		return service.NewAzureOpenAIClient(
-			cfg.AzureOpenAIEndpoint,
-			cfg.AzureOpenAIKey,
-			cfg.AzureOpenAIDeployment,
-			cfg.AzureOpenAIAPIVersion,
-		)
+// agentVersionLabel returns a printable label for an optional agent version.
+func agentVersionLabel(v string) string {
+	if v == "" {
+		return "latest"
 	}
-	fmt.Printf("  🤖 AI: Ollama (%s @ %s)\n", cfg.OllamaModel, cfg.OllamaHost)
-	return service.NewOllamaClient(cfg.OllamaHost, cfg.OllamaModel)
+	return v
 }
 
 func createAdapters(cfg *config.Config) ([]adapters.MessagingClient, *adapters.WhatsAppAdapter, error) {

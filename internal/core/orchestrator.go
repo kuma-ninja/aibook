@@ -21,6 +21,7 @@ type BotOrchestrator struct {
 	queryHandler    *QueryHandler
 	bookSender      *BookSender
 	bookManager     *service.BookManager
+	router          *IntentRouter
 	ctx             context.Context
 	cancel          context.CancelFunc
 }
@@ -34,6 +35,7 @@ func NewBotOrchestrator(
 	queryHandler *QueryHandler,
 	bookSender *BookSender,
 	bookManager *service.BookManager,
+	router *IntentRouter,
 ) *BotOrchestrator {
 	return &BotOrchestrator{
 		messagingClient: client,
@@ -43,6 +45,7 @@ func NewBotOrchestrator(
 		queryHandler:    queryHandler,
 		bookSender:      bookSender,
 		bookManager:     bookManager,
+		router:          router,
 	}
 }
 
@@ -100,20 +103,18 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 		return
 	}
 
-	// Handle file uploads
-	if msg.FileUpload != nil {
-		b.handleFileUpload(ctx, user, msg)
+	if strings.TrimSpace(msg.Text) == "" {
 		return
 	}
 
-	// Handle commands
-	if msg.IsCommand || strings.HasPrefix(msg.Text, "!") {
-		b.handleCommand(ctx, user, msg)
+	intent, err := b.router.Route(ctx, msg.Text)
+	if err != nil {
+		log.Printf("❌ Router error: %v", err)
+		b.sendError(ctx, msg.ChatID, "Sorry, I couldn't understand that. Try \"help\" to see what I can do.")
 		return
 	}
 
-	// Handle regular messages as questions
-	b.handleQuestion(ctx, user, msg)
+	b.dispatchIntent(ctx, user, msg.ChatID, intent)
 }
 
 // getOrCreateUser gets an existing user or creates a new one
@@ -143,36 +144,118 @@ func (b *BotOrchestrator) getOrCreateUser(ctx context.Context, msg adapters.Inco
 	return newUser, nil
 }
 
-// handleCommand processes bot commands
-func (b *BotOrchestrator) handleCommand(ctx context.Context, user *repository.User, msg adapters.IncomingMessage) {
-	text := strings.TrimPrefix(strings.TrimPrefix(msg.Text, "!"), "/")
-	parts := strings.Fields(text)
+// dispatchIntent routes a router-returned tool call to the matching handler.
+func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.User, chatID string, intent *service.ToolCall) {
+	switch intent.Name {
+	case IntentNext:
+		b.cmdNextChunk(ctx, user, chatID)
+	case IntentPause:
+		b.cmdPauseReading(ctx, user, chatID)
+	case IntentResume:
+		b.cmdResumeReading(ctx, user, chatID)
+	case IntentListBooks:
+		b.cmdListBooks(ctx, chatID)
+	case IntentStatus:
+		b.cmdStatus(ctx, user, chatID)
+	case IntentHelp:
+		b.cmdHelp(ctx, chatID)
+	case IntentStart:
+		title, _ := intent.Arguments["book_title"].(string)
+		b.handleStartIntent(ctx, user, chatID, title)
+	case IntentSetSpeed:
+		speed := intArg(intent.Arguments, "messages_per_turn")
+		b.cmdSetSpeed(ctx, user, chatID, speed)
+	case IntentAskQuestion:
+		question, _ := intent.Arguments["question"].(string)
+		if question == "" {
+			return
+		}
+		b.handleQuestionText(ctx, user, chatID, question)
+	case IntentOutOfScope:
+		b.sendMessage(ctx, chatID, "I'm a reading companion, so I can only help with the book you're reading. Try asking about your current book, or say \"list books\" to start a new one.")
+	default:
+		log.Printf("⚠️ Router returned unknown intent %q", intent.Name)
+		b.handleQuestionText(ctx, user, chatID, fmt.Sprintf("%v", intent.Arguments))
+	}
+}
 
-	if len(parts) == 0 {
+// handleStartIntent resolves a book by title (fuzzy) and starts reading.
+func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repository.User, chatID, title string) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		b.sendMessage(ctx, chatID, "Which book would you like to start? Say \"list books\" to see the options.")
 		return
 	}
 
-	command := strings.ToLower(parts[0])
+	books, err := b.bookManager.ListBooks(ctx)
+	if err != nil {
+		b.sendError(ctx, chatID, "Failed to look up books")
+		return
+	}
 
-	switch command {
-	case "help":
-		b.cmdHelp(ctx, msg.ChatID)
-	case "books":
-		b.cmdListBooks(ctx, msg.ChatID)
-	case "start":
-		b.cmdStartReading(ctx, user, msg.ChatID, parts)
-	case "pause":
-		b.cmdPauseReading(ctx, user, msg.ChatID)
-	case "resume":
-		b.cmdResumeReading(ctx, user, msg.ChatID)
-	case "status":
-		b.cmdStatus(ctx, user, msg.ChatID)
-	case "next":
-		b.cmdNextChunk(ctx, user, msg.ChatID)
-	case "speed":
-		b.cmdSetSpeed(ctx, user, msg.ChatID, parts)
+	matches := matchBooks(books, title)
+	switch len(matches) {
+	case 0:
+		b.sendMessage(ctx, chatID, fmt.Sprintf("📚 I couldn't find a book matching \"%s\". Say \"list books\" to see what's available.", title))
+	case 1:
+		b.cmdStartReading(ctx, user, chatID, matches[0])
 	default:
-		b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("❓ Unknown command: `%s`\n\nType `!help` for available commands.", command))
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "📚 Multiple books match \"%s\". Which one?\n\n", title)
+		for i, m := range matches {
+			fmt.Fprintf(&sb, "%d. **%s** by %s\n", i+1, m.Title, m.Author)
+		}
+		b.sendMessage(ctx, chatID, sb.String())
+	}
+}
+
+// matchBooks returns books whose title contains the query (case-insensitive).
+// Falls back to exact-prefix match if too many results, then to substring.
+func matchBooks(books []*repository.Book, query string) []*repository.Book {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+
+	var exact []*repository.Book
+	var prefix []*repository.Book
+	var substr []*repository.Book
+	for _, bk := range books {
+		t := strings.ToLower(bk.Title)
+		switch {
+		case t == q:
+			exact = append(exact, bk)
+		case strings.HasPrefix(t, q):
+			prefix = append(prefix, bk)
+		case strings.Contains(t, q):
+			substr = append(substr, bk)
+		}
+	}
+
+	if len(exact) > 0 {
+		return exact
+	}
+	if len(prefix) > 0 {
+		return prefix
+	}
+	return substr
+}
+
+// intArg coerces a JSON-decoded value (often float64) into an int.
+func intArg(args map[string]any, key string) int {
+	switch v := args[key].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case string:
+		var n int
+		_, _ = fmt.Sscanf(v, "%d", &n)
+		return n
+	default:
+		return 0
 	}
 }
 

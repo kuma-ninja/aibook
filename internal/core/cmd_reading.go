@@ -11,19 +11,8 @@ import (
 	"github.com/kuma-ninja/aibook/internal/repository"
 )
 
-func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.User, chatID string, parts []string) {
-	if len(parts) < 2 {
-		b.sendMessage(ctx, chatID, "❌ Usage: `!start <book-id>`\n\nUse `!books` to see available books.")
-		return
-	}
-
-	bookID := parts[1]
-
-	book, err := b.bookManager.GetBook(ctx, bookID)
-	if err != nil {
-		b.sendError(ctx, chatID, "Book not found. Use `!books` to see available books.")
-		return
-	}
+func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.User, chatID string, book *repository.Book) {
+	bookID := book.ID
 
 	// Check if user already has a reading session for this book
 	existingProgress, err := b.progressRepo.GetByUserAndBook(ctx, user.ID, bookID)
@@ -53,7 +42,7 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 			if book.TotalChunks > 0 {
 				percentage = existingProgress.CurrentChunk * 100 / book.TotalChunks
 			}
-			response := fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nUse `!next` to continue reading.",
+			response := fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nJust say \"next\" when you're ready to continue.",
 				book.Title, existingProgress.CurrentChunk, book.TotalChunks, percentage)
 
 			if pausedCount > 0 {
@@ -65,9 +54,9 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 		} else {
 			// Already active
 			if pausedCount > 0 {
-				b.sendMessage(ctx, chatID, fmt.Sprintf("📖 **%s** is now your active book.\n\n⏸️ Paused %d other book(s). Use `!next` to continue.", book.Title, pausedCount))
+				b.sendMessage(ctx, chatID, fmt.Sprintf("📖 **%s** is now your active book.\n\n⏸️ Paused %d other book(s). Just say \"next\" to continue.", book.Title, pausedCount))
 			} else {
-				b.sendMessage(ctx, chatID, "📖 You're already reading this book! Use `!next` to continue.")
+				b.sendMessage(ctx, chatID, "📖 You're already reading this book! Just say \"next\" to continue.")
 			}
 			return
 		}
@@ -94,7 +83,7 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 
 Chunk 1/%d sent!
 
-Use \"!next\" for the next chunk.
+Just say "next" for the next chunk.
 Ask me questions about what you've read!`, book.Title, book.TotalChunks)
 
 	// Add autopause notification if any books were paused
@@ -119,7 +108,7 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 	}
 
 	if userProgress == nil {
-		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nUse `!start <book-id>` to begin!")
+		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nSay \"start <book title>\" to begin!")
 		return
 	}
 
@@ -132,7 +121,7 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 
 	// Check if finished
 	if userProgress.CurrentChunk >= book.TotalChunks {
-		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nUse `!books` to see other books.", book.Title))
+		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nSay \"list books\" to see what else is available.", book.Title))
 		return
 	}
 
@@ -143,7 +132,7 @@ func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.Use
 	// Send first chunk synchronously for immediate feedback
 	firstChunkIndex := userProgress.CurrentChunk
 	if firstChunkIndex >= book.TotalChunks {
-		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nUse `!books` to see other books.", book.Title))
+		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nSay \"list books\" to see what else is available.", book.Title))
 		return
 	}
 
@@ -239,7 +228,7 @@ func (b *BotOrchestrator) sendChunkProgress(ctx context.Context, userID, bookID,
 		percentage = userProgress.CurrentChunk * 100 / book.TotalChunks
 	}
 	if userProgress.CurrentChunk >= book.TotalChunks {
-		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nUse `!books` to see other books.", book.Title))
+		b.sendMessage(ctx, chatID, fmt.Sprintf("🎉 **Congratulations!**\n\nYou've finished reading **%s**!\n\nSay \"list books\" to see what else is available.", book.Title))
 	} else {
 		progress := fmt.Sprintf("📖 Sent %d chunk(s) | Progress: %d/%d (%d%% complete)",
 			chunksSent,
@@ -281,7 +270,7 @@ func (b *BotOrchestrator) cmdPauseReading(ctx context.Context, user *repository.
 		return
 	}
 
-	b.sendMessage(ctx, chatID, fmt.Sprintf("⏸️ **Paused**\n\n%s has been paused.\nUse `!resume` to continue.", bookTitle))
+	b.sendMessage(ctx, chatID, fmt.Sprintf("⏸️ **Paused**\n\n%s has been paused.\nSay \"resume\" when you're ready.", bookTitle))
 }
 
 func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository.User, chatID string) {
@@ -293,7 +282,7 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 	}
 
 	if len(pausedReadings) == 0 {
-		b.sendMessage(ctx, chatID, "📚 You don't have any paused books.\n\nUse `!books` to see available books and `!start <book-id>` to begin reading!")
+		b.sendMessage(ctx, chatID, "📚 You don't have any paused books.\n\nSay \"list books\" to see what's available, then \"start <book title>\".")
 		return
 	}
 
@@ -324,7 +313,7 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 		if book.TotalChunks > 0 {
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
-		b.sendMessage(ctx, chatID, fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nUse `!next` to continue reading.",
+		b.sendMessage(ctx, chatID, fmt.Sprintf("▶️ **Resumed: %s**\n\nProgress: %d/%d chunks (%d%%)\n\nJust say \"next\" when you're ready to continue.",
 			book.Title, progress.CurrentChunk, book.TotalChunks, percentage))
 		return
 	}
@@ -332,7 +321,7 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 	// If there are multiple paused books, show a list
 	var response strings.Builder
 	response.WriteString("📚 **Paused Books**\n\n")
-	response.WriteString("You have multiple paused books. Use `!start <book-id>` to resume one:\n\n")
+	response.WriteString("You have multiple paused books. Say \"start <book title>\" to pick one:\n\n")
 
 	for i, progress := range pausedReadings {
 		book, err := b.bookManager.GetBook(ctx, progress.BookID)
@@ -345,26 +334,13 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
 		fmt.Fprintf(&response, "%d. **%s**\n", i+1, book.Title)
-		fmt.Fprintf(&response, "   ID: `%s`\n", book.ID)
 		fmt.Fprintf(&response, "   Progress: %d/%d chunks (%d%%)\n\n", progress.CurrentChunk, book.TotalChunks, percentage)
 	}
 
 	b.sendMessage(ctx, chatID, response.String())
 }
 
-func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User, chatID string, parts []string) {
-	if len(parts) < 2 {
-		b.sendMessage(ctx, chatID, "❌ Usage: `!speed <number>`\n\nExample: `!speed 3` (sends 3 messages at a time)")
-		return
-	}
-
-	// Parse speed value
-	var speed int
-	if _, err := fmt.Sscanf(parts[1], "%d", &speed); err != nil {
-		b.sendMessage(ctx, chatID, "❌ Invalid speed value. Please provide a number.\n\nExample: `!speed 3`")
-		return
-	}
-
+func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User, chatID string, speed int) {
 	const maxSpeed = 10
 	if speed < 1 {
 		b.sendMessage(ctx, chatID, "❌ Speed must be at least 1.")
@@ -389,7 +365,7 @@ func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User
 	}
 
 	if userProgress == nil {
-		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nUse `!start <book-id>` to begin!")
+		b.sendMessage(ctx, chatID, "📚 You're not currently reading any book.\n\nSay \"start <book title>\" to begin!")
 		return
 	}
 
@@ -406,5 +382,5 @@ func (b *BotOrchestrator) cmdSetSpeed(ctx context.Context, user *repository.User
 		return
 	}
 
-	b.sendMessage(ctx, chatID, fmt.Sprintf("⚡ **Reading Speed Updated**\n\n%s will now send %d message(s) at a time.\nUse `!next` to continue reading.", bookTitle, speed))
+	b.sendMessage(ctx, chatID, fmt.Sprintf("⚡ **Reading Speed Updated**\n\n%s will now send %d message(s) at a time.\nSay \"next\" to continue.", bookTitle, speed))
 }

@@ -27,18 +27,24 @@ param whatsappVerifyToken string = ''
 @secure()
 param whatsappAppSecret string = ''
 
-@description('Azure OpenAI endpoint (e.g. https://my-resource.openai.azure.com)')
-param azureOpenAIEndpoint string
+@description('Azure AI Foundry project endpoint, e.g. https://<resource>.services.ai.azure.com/api/projects/<project>')
+param azureAIProjectEndpoint string
 
-@description('Azure OpenAI API key')
+@description('Azure AI Foundry api-key')
 @secure()
-param azureOpenAIKey string
+param azureAIKey string
 
-@description('Azure OpenAI deployment name')
-param azureOpenAIDeployment string = 'gpt-4o-mini'
+@description('Foundry router agent name')
+param azureRouterAgentName string = 'Router'
 
-@description('Azure OpenAI API version')
-param azureOpenAIAPIVersion string = '2024-02-01'
+@description('Foundry router agent version (empty = latest)')
+param azureRouterAgentVersion string = ''
+
+@description('Foundry Q&A agent name')
+param azureQAAgentName string = 'QA'
+
+@description('Foundry Q&A agent version (empty = latest)')
+param azureQAAgentVersion string = ''
 
 @description('Container image to deploy (overridden by CD pipeline on each deploy)')
 param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
@@ -46,36 +52,6 @@ param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('PostgreSQL admin password')
 @secure()
 param postgresAdminPassword string
-
-// ── Storage Account (PDF blob storage) ──────────────────────────────────────
-var storageAccountName = '${appName}${uniqueString(resourceGroup().id)}'
-
-resource storageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
-  name: storageAccountName
-  location: location
-  sku: { name: 'Standard_LRS' }
-  kind: 'StorageV2'
-  properties: {
-    accessTier: 'Hot'
-    allowBlobPublicAccess: false
-    minimumTlsVersion: 'TLS1_2'
-  }
-}
-
-resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-01-01' = {
-  parent: storageAccount
-  name: 'default'
-}
-
-resource booksContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
-  parent: blobService
-  name: 'books'
-  properties: {
-    publicAccess: 'None'
-  }
-}
-
-var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 
 // ── Container Registry (ACR — stores Docker images) ─────────────────────────
 var acrName = '${appName}acr${uniqueString(resourceGroup().id)}'
@@ -165,10 +141,9 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: [
         { name: 'telegram-bot-token', value: telegramBotToken }
         { name: 'discord-bot-token', value: discordBotToken }
-        { name: 'azure-openai-key', value: azureOpenAIKey }
+        { name: 'azure-ai-key', value: azureAIKey }
         { name: 'database-url', value: databaseURL }
         { name: 'acr-password', value: acr.listCredentials().passwords[0].value }
-        { name: 'storage-connection-string', value: storageConnectionString }
         { name: 'whatsapp-access-token', value: whatsappAccessToken }
         { name: 'whatsapp-verify-token', value: whatsappVerifyToken }
         { name: 'whatsapp-app-secret', value: whatsappAppSecret }
@@ -197,13 +172,13 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'TELEGRAM_BOT_TOKEN', secretRef: 'telegram-bot-token' }
             { name: 'DISCORD_BOT_TOKEN', secretRef: 'discord-bot-token' }
-            { name: 'AZURE_OPENAI_ENDPOINT', value: azureOpenAIEndpoint }
-            { name: 'AZURE_OPENAI_KEY', secretRef: 'azure-openai-key' }
-            { name: 'AZURE_OPENAI_DEPLOYMENT', value: azureOpenAIDeployment }
-            { name: 'AZURE_OPENAI_API_VERSION', value: azureOpenAIAPIVersion }
+            { name: 'AZURE_AI_PROJECT_ENDPOINT', value: azureAIProjectEndpoint }
+            { name: 'AZURE_AI_KEY', secretRef: 'azure-ai-key' }
+            { name: 'AZURE_ROUTER_AGENT_NAME', value: azureRouterAgentName }
+            { name: 'AZURE_ROUTER_AGENT_VERSION', value: azureRouterAgentVersion }
+            { name: 'AZURE_QA_AGENT_NAME', value: azureQAAgentName }
+            { name: 'AZURE_QA_AGENT_VERSION', value: azureQAAgentVersion }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection-string' }
-            { name: 'AZURE_STORAGE_CONTAINER', value: 'books' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'LOG_LEVEL', value: 'info' }
             { name: 'WHATSAPP_ACCESS_TOKEN', secretRef: 'whatsapp-access-token' }
