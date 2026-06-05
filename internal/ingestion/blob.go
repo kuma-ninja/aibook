@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -42,7 +43,21 @@ func (b *BlobUploader) Upload(ctx context.Context, blobName string, body io.Read
 	if _, err := b.client.UploadStream(ctx, b.container, blobName, body, nil); err != nil {
 		return "", fmt.Errorf("upload blob %q: %w", blobName, err)
 	}
-	return fmt.Sprintf("%s/%s/%s", b.serviceURL, b.container, blobName), nil
+	// The blob is stored under the raw name (the SDK handles that), but the
+	// returned URL must be percent-encoded so spaces and other special chars
+	// produce a valid, fetchable URL. Escape each path segment so '/' in a
+	// virtual-directory name stays a separator.
+	return fmt.Sprintf("%s/%s/%s", b.serviceURL, b.container, escapeBlobPath(blobName)), nil
+}
+
+// escapeBlobPath percent-encodes a blob name for use in a URL, escaping each
+// '/'-separated segment individually so virtual-directory separators survive.
+func escapeBlobPath(blobName string) string {
+	segments := strings.Split(blobName, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	return strings.Join(segments, "/")
 }
 
 // parseServiceURL extracts the blob service base URL from a connection string.
