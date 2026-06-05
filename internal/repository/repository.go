@@ -15,13 +15,18 @@ type User struct {
 	UpdatedAt time.Time
 }
 
-// Book represents a book in the system
+// Book represents a book in the system.
+//
+// OwnerUserID controls visibility:
+//   - nil       → public library, visible to every user
+//   - non-nil   → private to that user
 type Book struct {
 	ID          string
 	Title       string
 	Author      string
-	BlobURL     string    // URL of the PDF in Azure Blob Storage
-	TotalChunks int       // Total number of text chunks
+	BlobURL     string // URL of the PDF in Azure Blob Storage
+	TotalChunks int    // Total number of text chunks
+	OwnerUserID *string
 	CreatedAt   time.Time
 }
 
@@ -78,11 +83,17 @@ type BookRepository interface {
 	// Create creates a new book record
 	Create(ctx context.Context, book *Book) error
 
-	// GetByID retrieves a book by ID
+	// GetByID retrieves a book by ID. Returns the book regardless of ownership;
+	// callers are responsible for enforcing access if needed.
 	GetByID(ctx context.Context, id string) (*Book, error)
 
-	// List retrieves all books
+	// List retrieves every book in the catalog (public + every user's private).
+	// Use ListVisibleToUser for per-user filtered reads.
 	List(ctx context.Context) ([]*Book, error)
+
+	// ListVisibleToUser returns public books (owner_user_id IS NULL) plus
+	// books privately owned by the given user.
+	ListVisibleToUser(ctx context.Context, userID string) ([]*Book, error)
 
 	// Update updates an existing book
 	Update(ctx context.Context, book *Book) error

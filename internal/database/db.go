@@ -15,6 +15,9 @@ var migration001 string
 //go:embed migrations/002_chunks.sql
 var migration002 string
 
+//go:embed migrations/003_book_ownership.sql
+var migration003 string
+
 // DB wraps the sql.DB connection
 type DB struct {
 	*sql.DB
@@ -66,6 +69,9 @@ func (db *DB) migrate() error {
 	}
 	if _, err := db.Exec(migration002); err != nil {
 		return fmt.Errorf("failed to execute migration 002: %w", err)
+	}
+	if _, err := db.Exec(migration003); err != nil {
+		return fmt.Errorf("failed to execute migration 003: %w", err)
 	}
 	return nil
 }

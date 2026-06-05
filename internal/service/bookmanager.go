@@ -29,9 +29,15 @@ func (bm *BookManager) GetBook(ctx context.Context, bookID string) (*repository.
 	return bm.bookRepo.GetByID(ctx, bookID)
 }
 
-// ListBooks returns all available books.
+// ListBooks returns every book in the catalog (public + every user's private).
+// For per-user views, use ListVisibleToUser.
 func (bm *BookManager) ListBooks(ctx context.Context) ([]*repository.Book, error) {
 	return bm.bookRepo.List(ctx)
+}
+
+// ListVisibleToUser returns public books plus those privately owned by userID.
+func (bm *BookManager) ListVisibleToUser(ctx context.Context, userID string) ([]*repository.Book, error) {
+	return bm.bookRepo.ListVisibleToUser(ctx, userID)
 }
 
 // DeleteBook removes a book and all its chunks (via cascade).

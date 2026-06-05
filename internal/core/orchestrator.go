@@ -154,7 +154,7 @@ func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.U
 	case IntentResume:
 		b.cmdResumeReading(ctx, user, chatID)
 	case IntentListBooks:
-		b.cmdListBooks(ctx, chatID)
+		b.cmdListBooks(ctx, user, chatID)
 	case IntentStatus:
 		b.cmdStatus(ctx, user, chatID)
 	case IntentHelp:
@@ -187,7 +187,7 @@ func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repositor
 		return
 	}
 
-	books, err := b.bookManager.ListBooks(ctx)
+	books, err := b.bookManager.ListVisibleToUser(ctx, user.ID)
 	if err != nil {
 		b.sendError(ctx, chatID, "Failed to look up books")
 		return
