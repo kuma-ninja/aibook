@@ -17,6 +17,7 @@ import (
 var _ service.FoundryClient = (*mockFoundryClient)(nil)
 var _ service.ContextBuilder = (*mockContextBuilder)(nil)
 var _ service.AntiSpoilerGuard = (*mockAntiSpoiler)(nil)
+var _ service.IngestionClient = (*mockIngestionClient)(nil)
 
 // ---------------------------------------------------------------------------
 // mockFoundryClient implements service.FoundryClient.
@@ -48,6 +49,21 @@ func (m *mockFoundryClient) InvokeAgent(_ context.Context, name, version, input 
 
 func (m *mockFoundryClient) IsAvailable(_ context.Context) (bool, error) {
 	return m.Available, nil
+}
+
+// ---------------------------------------------------------------------------
+// mockIngestionClient implements service.IngestionClient
+// ---------------------------------------------------------------------------
+
+type mockIngestionClient struct {
+	Result *service.IngestResult
+	Err    error
+	Calls  []service.IngestRequest
+}
+
+func (m *mockIngestionClient) Ingest(_ context.Context, req service.IngestRequest) (*service.IngestResult, error) {
+	m.Calls = append(m.Calls, req)
+	return m.Result, m.Err
 }
 
 // ---------------------------------------------------------------------------
@@ -115,9 +131,16 @@ func newTestOrchestrator(t *testing.T) (
 	bs := NewBookSender(mc, br, pr, mr)
 	bm := service.NewBookManager(br, cr)
 	router := NewIntentRouter(routerClient, "Router", "test")
-	orch := NewBotOrchestrator(mc, ur, br, pr, qh, bs, bm, router)
+	orch := NewBotOrchestrator(mc, ur, br, pr, qh, bs, bm, router, nil)
 
 	return orch, mc, ur, br, pr, cr
+}
+
+// setIngestion swaps in a mock ingestion client and returns it for assertions.
+func setIngestion(orch *BotOrchestrator, result *service.IngestResult, err error) *mockIngestionClient {
+	mc := &mockIngestionClient{Result: result, Err: err}
+	orch.ingestion = mc
+	return mc
 }
 
 // newTestSender creates a mocked BookSender for testing delivery logic.

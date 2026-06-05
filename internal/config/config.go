@@ -31,6 +31,12 @@ type Config struct {
 	// Database configuration (PostgreSQL)
 	DatabaseURL string
 
+	// Ingestion service — required when WhatsApp is configured (so the bot can
+	// forward uploaded PDFs). Optional otherwise; if either is unset the upload
+	// branch is disabled and PDFs are politely rejected.
+	IngestionAPIURL string
+	IngestionAPIKey string
+
 	// Application configuration
 	Environment string
 	LogLevel    string
@@ -57,6 +63,8 @@ func LoadConfig() (*Config, error) {
 		AzureQAAgentName:        getEnv("AZURE_QA_AGENT_NAME", "QA"),
 		AzureQAAgentVersion:     getEnv("AZURE_QA_AGENT_VERSION", ""),
 		DatabaseURL:           getEnv("DATABASE_URL", ""),
+		IngestionAPIURL:       getEnv("INGESTION_API_URL", ""),
+		IngestionAPIKey:       getEnv("INGESTION_API_KEY", ""),
 		Environment:           getEnv("ENVIRONMENT", "development"),
 		LogLevel:              getEnv("LOG_LEVEL", "info"),
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),

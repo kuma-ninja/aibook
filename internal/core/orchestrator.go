@@ -22,11 +22,15 @@ type BotOrchestrator struct {
 	bookSender      *BookSender
 	bookManager     *service.BookManager
 	router          *IntentRouter
+	ingestion       service.IngestionClient // nil = upload feature disabled
 	ctx             context.Context
 	cancel          context.CancelFunc
 }
 
-// NewBotOrchestrator creates a new bot orchestrator
+// NewBotOrchestrator creates a new bot orchestrator.
+//
+// ingestion may be nil: in that case the bot still works for everything except
+// PDF uploads — incoming uploads are politely rejected.
 func NewBotOrchestrator(
 	client adapters.MessagingClient,
 	userRepo repository.UserRepository,
@@ -36,6 +40,7 @@ func NewBotOrchestrator(
 	bookSender *BookSender,
 	bookManager *service.BookManager,
 	router *IntentRouter,
+	ingestion service.IngestionClient,
 ) *BotOrchestrator {
 	return &BotOrchestrator{
 		messagingClient: client,
@@ -46,6 +51,7 @@ func NewBotOrchestrator(
 		bookSender:      bookSender,
 		bookManager:     bookManager,
 		router:          router,
+		ingestion:       ingestion,
 	}
 }
 
@@ -100,6 +106,13 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	if err != nil {
 		log.Printf("❌ Failed to get/create user: %v", err)
 		b.sendError(ctx, msg.ChatID, "Sorry, I encountered an error. Please try again.")
+		return
+	}
+
+	// File uploads short-circuit the router: a PDF is always a "please ingest
+	// this as a private book" intent regardless of any accompanying caption.
+	if msg.FileUpload != nil {
+		b.handleFileUpload(ctx, user, msg)
 		return
 	}
 
