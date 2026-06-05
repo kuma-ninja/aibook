@@ -65,6 +65,17 @@ func main() {
 	contextBuilder := service.NewContextBuilder(progressRepo, chunkRepo, cfg.ContextWindowChunks)
 	bookManager := service.NewBookManager(bookRepo, chunkRepo)
 
+	// Optional ingestion client — only enabled when both env vars are set.
+	// WhatsApp PDF uploads degrade gracefully when this is nil.
+	var ingestionClient service.IngestionClient
+	switch {
+	case cfg.IngestionAPIURL != "" && cfg.IngestionAPIKey != "":
+		ingestionClient = service.NewHTTPIngestionClient(cfg.IngestionAPIURL, cfg.IngestionAPIKey)
+		fmt.Printf("  📥 Ingestion: %s\n", cfg.IngestionAPIURL)
+	default:
+		fmt.Println("  📥 Ingestion: disabled (set INGESTION_API_URL + INGESTION_API_KEY to enable)")
+	}
+
 	// Initialize core components
 	queryHandler := core.NewQueryHandler(foundryClient, cfg.AzureQAAgentName, cfg.AzureQAAgentVersion, contextBuilder, antiSpoiler)
 	intentRouter := core.NewIntentRouter(foundryClient, cfg.AzureRouterAgentName, cfg.AzureRouterAgentVersion)
@@ -101,6 +112,7 @@ func main() {
 			bookSender,
 			bookManager,
 			intentRouter,
+			ingestionClient,
 		)
 
 		if err := bot.Start(ctx); err != nil {
