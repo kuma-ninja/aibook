@@ -47,7 +47,7 @@ func (q *QueryHandler) HandleQuery(ctx context.Context, userID, bookID, question
 	}
 
 	if readContext == "" {
-		return "You haven't started reading this book yet! Just say \"next\" to begin.", nil
+		return msgNotStartedBook, nil
 	}
 
 	// SECURITY: Prompt injection risk — ACCEPTED.
@@ -60,13 +60,7 @@ func (q *QueryHandler) HandleQuery(ctx context.Context, userID, bookID, question
 	}
 
 	if isSpoiler {
-		responses := []string{
-			"I can't answer that - I haven't read that far yet! 😊",
-			"No spoilers! I only know what we've read together so far.",
-			"I don't know, I didn't get there yet! Let's keep reading to find out.",
-			"That sounds like it might be ahead of where we are. Let's discover it together!",
-		}
-		return responses[rand.Intn(len(responses))], nil
+		return msgSpoilerResponses[rand.Intn(len(msgSpoilerResponses))], nil
 	}
 
 	input := fmt.Sprintf("What the user has read so far:\n\n%s\n\nUser question: %s",

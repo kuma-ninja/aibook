@@ -68,9 +68,8 @@ func TestHandleFileUpload_HappyPath(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allMsgs := joinMessages(mc.SentMessages)
-	assert.Contains(t, allMsgs, "Adding")
-	assert.Contains(t, allMsgs, "Delegating")
-	assert.Contains(t, allMsgs, "42 chunks")
+	assert.Contains(t, allMsgs, fmt.Sprintf(msgAddingToLibraryF, "delegating"))
+	assert.Contains(t, allMsgs, fmt.Sprintf(msgAddedToLibraryF, "Delegating", 42, "Delegating"))
 
 	_, statErr := os.Stat(tmpPath)
 	assert.True(t, os.IsNotExist(statErr), "temp PDF must be cleaned up")
@@ -90,7 +89,7 @@ func TestHandleFileUpload_IngestionDisabled(t *testing.T) {
 	orch.handleFileUpload(ctx, user, msg)
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "aren't enabled")
+	assert.Contains(t, mc.SentMessages[0].Text, msgUploadsNotEnabled)
 
 	_, statErr := os.Stat(tmpPath)
 	assert.True(t, os.IsNotExist(statErr), "temp PDF must be cleaned up even when ingestion is disabled")
@@ -123,7 +122,7 @@ func TestHandleFileUpload_NonPDFRejected(t *testing.T) {
 	orch.handleFileUpload(ctx, user, msg)
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "only ingest PDF")
+	assert.Contains(t, mc.SentMessages[0].Text, msgOnlyPDF)
 	assert.Empty(t, ing.Calls, "non-PDF upload must not reach the ingestion service")
 
 	_, statErr := os.Stat(tmp)
@@ -146,7 +145,7 @@ func TestHandleFileUpload_IngestionError(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	all := joinMessages(mc.SentMessages)
-	assert.Contains(t, all, "couldn't process")
+	assert.Contains(t, all, msgErrProcessPDF)
 
 	_, statErr := os.Stat(tmpPath)
 	assert.True(t, os.IsNotExist(statErr))

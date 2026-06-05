@@ -22,9 +22,9 @@ func TestCmdHelp(t *testing.T) {
 	require.NotEmpty(t, mc.SentMessages)
 	helpText := mc.SentMessages[0].Text
 	assert.Contains(t, helpText, "AIBook Bot")
-	assert.Contains(t, helpText, "next")
-	assert.Contains(t, helpText, "list books")
-	assert.Contains(t, helpText, "start")
+	assert.Contains(t, helpText, "próximo")
+	assert.Contains(t, helpText, "listar livros")
+	assert.Contains(t, helpText, "começar")
 }
 
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ func TestCmdListBooks_Empty(t *testing.T) {
 	orch.cmdListBooks(ctx, user, "chat1")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "No books available")
+	assert.Contains(t, mc.SentMessages[0].Text, "não há livros disponíveis")
 }
 
 func TestCmdListBooks_WithBooks(t *testing.T) {
@@ -59,7 +59,7 @@ func TestCmdListBooks_WithBooks(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	response := mc.SentMessages[0].Text
-	assert.Contains(t, response, "Available Books")
+	assert.Contains(t, response, "Livros Disponíveis")
 	assert.Contains(t, response, "First Book")
 	assert.Contains(t, response, "Second Book")
 	assert.Contains(t, response, "User's Private")

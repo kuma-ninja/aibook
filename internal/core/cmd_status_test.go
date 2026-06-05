@@ -69,7 +69,7 @@ func TestHandleQuestion_AIErrorWithBookContext(t *testing.T) {
 	orch.handleQuestionText(ctx, user, "chat1", "What happened?")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "Failed to process question",
+	assert.Contains(t, mc.SentMessages[0].Text, msgErrProcessQuestionCtx,
 		"expected error message about failed question processing")
 }
 
@@ -89,7 +89,7 @@ func TestCmdStatus_NoSessions(t *testing.T) {
 	orch.cmdStatus(ctx, user, "chat1")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "No Active Reading Sessions")
+	assert.Contains(t, mc.SentMessages[0].Text, "Nenhuma Sessão de Leitura Ativa")
 }
 
 func TestCmdStatus_SingleActiveSession(t *testing.T) {
@@ -112,7 +112,7 @@ func TestCmdStatus_SingleActiveSession(t *testing.T) {
 	assert.Contains(t, response, "Test Book")
 	assert.Contains(t, response, "50%")
 	assert.Contains(t, response, "5/10")
-	assert.Contains(t, response, "Active")
+	assert.Contains(t, response, "Ativo")
 }
 
 func TestCmdStatus_MixedSessions(t *testing.T) {
@@ -139,8 +139,8 @@ func TestCmdStatus_MixedSessions(t *testing.T) {
 	response := mc.SentMessages[0].Text
 	assert.Contains(t, response, "Active Book")
 	assert.Contains(t, response, "Paused Book")
-	assert.Contains(t, response, "Active")
-	assert.Contains(t, response, "Paused")
+	assert.Contains(t, response, "Ativo")
+	assert.Contains(t, response, "Pausado")
 }
 
 func TestCmdStatus_OnlyPausedSessions(t *testing.T) {
@@ -163,5 +163,5 @@ func TestCmdStatus_OnlyPausedSessions(t *testing.T) {
 	assert.Contains(t, response, "Paused Book")
 	assert.Contains(t, response, "30%")
 	assert.Contains(t, response, "3/10")
-	assert.Contains(t, response, "Paused")
+	assert.Contains(t, response, "Pausado")
 }
