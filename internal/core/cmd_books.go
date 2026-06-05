@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/kuma-ninja/aibook/internal/repository"
 )
 
 func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
@@ -24,15 +26,15 @@ Or just ask me a question about what you've read!`
 	b.sendMessage(ctx, chatID, help)
 }
 
-func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
-	books, err := b.bookManager.ListBooks(ctx)
+func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.User, chatID string) {
+	books, err := b.bookManager.ListVisibleToUser(ctx, user.ID)
 	if err != nil {
 		b.sendError(ctx, chatID, "Failed to list books")
 		return
 	}
 
 	if len(books) == 0 {
-		b.sendMessage(ctx, chatID, "📚 No books available yet.\n\nCheck back later — new books are added through a separate ingestion service.")
+		b.sendMessage(ctx, chatID, "📚 No books available yet.\n\nSend a PDF to add one to your private library, or wait for new public books to be added.")
 		return
 	}
 
@@ -40,11 +42,15 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, chatID string) {
 	response.WriteString("📚 **Available Books:**\n\n")
 
 	for i, book := range books {
-		fmt.Fprintf(&response, "%d. **%s** by %s\n", i+1, book.Title, book.Author)
+		tag := ""
+		if book.OwnerUserID != nil {
+			tag = " 🔒"
+		}
+		fmt.Fprintf(&response, "%d. **%s**%s by %s\n", i+1, book.Title, tag, book.Author)
 		fmt.Fprintf(&response, "   Chunks: %d\n\n", book.TotalChunks)
 	}
 
-	response.WriteString("Just say \"start <book title>\" to begin reading.")
+	response.WriteString("Just say \"start <book title>\" to begin reading. 🔒 marks your private uploads.")
 
 	b.sendMessage(ctx, chatID, response.String())
 }

@@ -51,6 +51,16 @@ func (m *mockBookRepoForBM) List(ctx context.Context) ([]*repository.Book, error
 	return result, nil
 }
 
+func (m *mockBookRepoForBM) ListVisibleToUser(ctx context.Context, userID string) ([]*repository.Book, error) {
+	var result []*repository.Book
+	for _, b := range m.books {
+		if b.OwnerUserID == nil || *b.OwnerUserID == userID {
+			result = append(result, b)
+		}
+	}
+	return result, nil
+}
+
 func (m *mockBookRepoForBM) Update(ctx context.Context, book *repository.Book) error {
 	m.books[book.ID] = book
 	return nil

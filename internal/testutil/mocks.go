@@ -203,6 +203,28 @@ func (m *MockBookRepo) List(_ context.Context) ([]*repository.Book, error) {
 	return result, nil
 }
 
+func (m *MockBookRepo) ListVisibleToUser(_ context.Context, userID string) ([]*repository.Book, error) {
+	if m.ListBooks != nil {
+		return filterVisible(m.ListBooks, userID), nil
+	}
+	var all []*repository.Book
+	for _, b := range m.Books {
+		all = append(all, b)
+	}
+	return filterVisible(all, userID), nil
+}
+
+// filterVisible returns public books plus books privately owned by userID.
+func filterVisible(books []*repository.Book, userID string) []*repository.Book {
+	out := make([]*repository.Book, 0, len(books))
+	for _, b := range books {
+		if b.OwnerUserID == nil || *b.OwnerUserID == userID {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func (m *MockBookRepo) Update(_ context.Context, book *repository.Book) error {
 	if m.Books == nil {
 		m.Books = make(map[string]*repository.Book)
