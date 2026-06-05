@@ -17,6 +17,7 @@ import (
 	"github.com/kuma-ninja/aibook/internal/config"
 	"github.com/kuma-ninja/aibook/internal/core"
 	"github.com/kuma-ninja/aibook/internal/database"
+	"github.com/kuma-ninja/aibook/internal/ingestion"
 	"github.com/kuma-ninja/aibook/internal/repository"
 	"github.com/kuma-ninja/aibook/internal/service"
 )
@@ -65,15 +66,24 @@ func main() {
 	contextBuilder := service.NewContextBuilder(progressRepo, chunkRepo, cfg.ContextWindowChunks)
 	bookManager := service.NewBookManager(bookRepo, chunkRepo)
 
-	// Optional ingestion client — only enabled when both env vars are set.
-	// WhatsApp PDF uploads degrade gracefully when this is nil.
-	var ingestionClient service.IngestionClient
-	switch {
-	case cfg.IngestionAPIURL != "" && cfg.IngestionAPIKey != "":
-		ingestionClient = service.NewHTTPIngestionClient(cfg.IngestionAPIURL, cfg.IngestionAPIKey)
-		fmt.Printf("  📥 Ingestion: %s\n", cfg.IngestionAPIURL)
-	default:
-		fmt.Println("  📥 Ingestion: disabled (set INGESTION_API_URL + INGESTION_API_KEY to enable)")
+	// Ingestion runs in-process: the bot calls the service directly and also
+	// exposes a /ingest HTTP endpoint for admin callers. Both paths need the
+	// same backing service. We enable it only when blob storage is configured
+	// — otherwise PDF uploads degrade gracefully (the bot rejects them).
+	var (
+		ingestionClient service.IngestionClient
+		ingestionSvc    *ingestion.Service
+	)
+	if cfg.AzureStorageConnectionString != "" {
+		uploader, err := ingestion.NewBlobUploader(cfg.AzureStorageConnectionString, cfg.AzureStorageContainer)
+		if err != nil {
+			log.Fatalf("❌ Failed to initialize blob storage: %v", err)
+		}
+		ingestionSvc = ingestion.NewService(uploader, bookRepo, chunkRepo)
+		ingestionClient = service.NewLocalIngestionClient(ingestionSvc)
+		fmt.Printf("  📥 Ingestion: in-process (container=%s)\n", cfg.AzureStorageContainer)
+	} else {
+		fmt.Println("  📥 Ingestion: disabled (set AZURE_STORAGE_CONNECTION_STRING to enable)")
 	}
 
 	// Initialize core components
@@ -189,6 +199,15 @@ func main() {
 
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
+
+	// /ingest — admin upload endpoint. Only mounted when ingestion is enabled.
+	// Bot's own WhatsApp uploads use the in-process LocalIngestionClient and
+	// bypass this HTTP path entirely.
+	if ingestionSvc != nil && cfg.IngestionAPIKey != "" {
+		mw := ingestion.APIKeyAuth(cfg.IngestionAPIKey)
+		healthMux.Handle("/ingest", mw(ingestion.NewIngestHandler(ingestionSvc)))
+		fmt.Println("✅ /ingest endpoint mounted on :8080")
+	}
 
 	healthServer := &http.Server{Addr: ":8080", Handler: healthMux}
 	go func() {

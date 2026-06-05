@@ -13,7 +13,7 @@ permissions:
 #
 # Variables (Settings → Secrets and variables → Actions → Variables tab):
 #   APP_NAME                       — name prefix for Azure resources, e.g. "aibook"
-#   LOCATION                       — Azure region, e.g. "eastus"
+#   LOCATION                       — Azure region, e.g. "brazilsouth"
 #   RESOURCE_GROUP                 — target Azure resource group
 #   AZURE_CLIENT_ID                — Entra ID app registration (service principal)
 #   AZURE_TENANT_ID                — Entra ID tenant
@@ -33,6 +33,7 @@ permissions:
 #   WHATSAPP_VERIFY_TOKEN          — webhook subscription verify token
 #   WHATSAPP_APP_SECRET            — Meta app secret for HMAC validation
 #   POSTGRES_ADMIN_PASSWORD        — admin password for the managed Postgres
+#   INGESTION_API_KEY              — shared secret between bot and ingestion service
 # ──────────────────────────────────────────────────────────────────────────────
 
 jobs:
@@ -58,6 +59,8 @@ jobs:
           --location "${{ vars.LOCATION }}"
           --output none
 
+      # On first deploy the Container App doesn't exist yet; fall back to a quickstart image
+      # so Bicep can provision the resources before we push our own.
       - name: Get current container image
         id: current
         run: |
@@ -90,6 +93,7 @@ jobs:
             whatsappPhoneNumberID=${{ vars.WHATSAPP_PHONE_NUMBER_ID }}
             whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
             whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}
+            ingestionAPIKey=${{ secrets.INGESTION_API_KEY }}
 
       - name: Log in to ACR
         run: az acr login --name "${{ steps.infra.outputs.acrName }}"
@@ -124,3 +128,4 @@ jobs:
             whatsappPhoneNumberID=${{ vars.WHATSAPP_PHONE_NUMBER_ID }}
             whatsappVerifyToken=${{ secrets.WHATSAPP_VERIFY_TOKEN }}
             whatsappAppSecret=${{ secrets.WHATSAPP_APP_SECRET }}
+            ingestionAPIKey=${{ secrets.INGESTION_API_KEY }}

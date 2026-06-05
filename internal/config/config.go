@@ -31,10 +31,13 @@ type Config struct {
 	// Database configuration (PostgreSQL)
 	DatabaseURL string
 
-	// Ingestion service — required when WhatsApp is configured (so the bot can
-	// forward uploaded PDFs). Optional otherwise; if either is unset the upload
-	// branch is disabled and PDFs are politely rejected.
-	IngestionAPIURL string
+	// Ingestion runs in-process. Set AzureStorageConnectionString to enable
+	// both the bot's WhatsApp upload path and the public /ingest HTTP endpoint.
+	// Without it, uploads are politely rejected and /ingest isn't mounted.
+	AzureStorageConnectionString string
+	AzureStorageContainer        string
+	// Shared secret guarding the public /ingest HTTP endpoint. Required when
+	// AzureStorageConnectionString is set.
 	IngestionAPIKey string
 
 	// Application configuration
@@ -62,9 +65,10 @@ func LoadConfig() (*Config, error) {
 		AzureRouterAgentVersion: getEnv("AZURE_ROUTER_AGENT_VERSION", ""),
 		AzureQAAgentName:        getEnv("AZURE_QA_AGENT_NAME", "QA"),
 		AzureQAAgentVersion:     getEnv("AZURE_QA_AGENT_VERSION", ""),
-		DatabaseURL:           getEnv("DATABASE_URL", ""),
-		IngestionAPIURL:       getEnv("INGESTION_API_URL", ""),
-		IngestionAPIKey:       getEnv("INGESTION_API_KEY", ""),
+		DatabaseURL:                  getEnv("DATABASE_URL", ""),
+		AzureStorageConnectionString: getEnv("AZURE_STORAGE_CONNECTION_STRING", ""),
+		AzureStorageContainer:        getEnv("AZURE_STORAGE_CONTAINER", "books"),
+		IngestionAPIKey:              getEnv("INGESTION_API_KEY", ""),
 		Environment:           getEnv("ENVIRONMENT", "development"),
 		LogLevel:              getEnv("LOG_LEVEL", "info"),
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
@@ -105,6 +109,11 @@ func LoadConfig() (*Config, error) {
 	}
 	if cfg.AzureAIKey == "" {
 		return nil, fmt.Errorf("AZURE_AI_KEY (or AZURE_OPENAI_KEY) is required")
+	}
+
+	// Ingestion is all-or-nothing: storage requires a key to gate the public endpoint.
+	if cfg.AzureStorageConnectionString != "" && cfg.IngestionAPIKey == "" {
+		return nil, fmt.Errorf("INGESTION_API_KEY is required when AZURE_STORAGE_CONNECTION_STRING is set")
 	}
 
 	return cfg, nil
