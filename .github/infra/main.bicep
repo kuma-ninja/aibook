@@ -46,12 +46,16 @@ param azureQAAgentName string = 'QA'
 @description('Foundry Q&A agent version (empty = latest)')
 param azureQAAgentVersion string = ''
 
-@description('Container image to deploy (overridden by CD pipeline on each deploy)')
+@description('Bot container image (overridden by CD pipeline on each deploy)')
 param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
 @description('PostgreSQL admin password')
 @secure()
 param postgresAdminPassword string
+
+@description('Shared secret guarding the public /ingest HTTP endpoint. Treated as opaque.')
+@secure()
+param ingestionAPIKey string
 
 // ── Container Registry (ACR — stores Docker images) ─────────────────────────
 var acrName = '${appName}acr${uniqueString(resourceGroup().id)}'
@@ -64,6 +68,39 @@ resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
     adminUserEnabled: true
   }
 }
+
+// ── Storage Account (stores the raw uploaded PDFs) ──────────────────────────
+// Storage account names must be 3–24 lowercase alphanumeric — uniqueString
+// guarantees both global uniqueness and length compliance.
+var storageAccountName = take('${appName}sa${uniqueString(resourceGroup().id)}', 24)
+var blobContainerName = 'books'
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageAccountName
+  location: location
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource booksContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: blobContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// Connection string used by the ingestion service to upload blobs.
+var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 
 // ── Log Analytics (required by Container Apps) ──────────────────────────────
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
@@ -131,7 +168,7 @@ resource postgresFirewall 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRul
 
 var databaseURL = 'postgres://${postgresAdminUser}:${postgresAdminPassword}@${postgresServer.properties.fullyQualifiedDomainName}:5432/${postgresDbName}?sslmode=require'
 
-// ── Container App (bot — external HTTP ingress for health + WhatsApp webhooks) ────────
+// ── Container App (bot — external HTTP ingress for health + WhatsApp webhooks + /ingest) ────────
 resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: '${appName}-bot'
   location: location
@@ -147,6 +184,8 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'whatsapp-access-token', value: whatsappAccessToken }
         { name: 'whatsapp-verify-token', value: whatsappVerifyToken }
         { name: 'whatsapp-app-secret', value: whatsappAppSecret }
+        { name: 'ingestion-api-key', value: ingestionAPIKey }
+        { name: 'storage-connection-string', value: storageConnectionString }
       ]
       registries: [
         {
@@ -166,8 +205,10 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'bot'
           image: containerImage
           resources: {
-            cpu: json('0.25')
-            memory: '0.5Gi'
+            // Sized to handle PDF ingestion (50 MB cap, 5–6k chunks) on the same
+            // pod as the messaging loops.
+            cpu: json('0.5')
+            memory: '1.0Gi'
           }
           env: [
             { name: 'TELEGRAM_BOT_TOKEN', secretRef: 'telegram-bot-token' }
@@ -185,6 +226,9 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsappPhoneNumberID }
             { name: 'WHATSAPP_VERIFY_TOKEN', secretRef: 'whatsapp-verify-token' }
             { name: 'WHATSAPP_APP_SECRET', secretRef: 'whatsapp-app-secret' }
+            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection-string' }
+            { name: 'AZURE_STORAGE_CONTAINER', value: blobContainerName }
+            { name: 'INGESTION_API_KEY', secretRef: 'ingestion-api-key' }
           ]
           probes: [
             {
@@ -209,6 +253,8 @@ resource botApp 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 output botAppName string = botApp.name
+output botFQDN string = botApp.properties.configuration.ingress.fqdn
 output postgresHost string = postgresServer.properties.fullyQualifiedDomainName
 output acrLoginServer string = acr.properties.loginServer
 output acrName string = acr.name
+output storageAccountName string = storageAccount.name
