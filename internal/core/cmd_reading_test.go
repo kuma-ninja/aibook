@@ -31,7 +31,7 @@ func TestCmdStartReading_NewSession(t *testing.T) {
 	require.True(t, len(mc.SentMessages) >= 1, "expected at least one sent message")
 
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Started Reading")
+	assert.Contains(t, allText, "Leitura iniciada")
 	assert.Contains(t, allText, "Test Book")
 	assert.Contains(t, allText, "Chapter 1")
 
@@ -56,7 +56,7 @@ func TestCmdStartReading_ResumePaused(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Resumed")
+	assert.Contains(t, allText, "Retomado")
 }
 
 func TestCmdStartReading_AlreadyActive(t *testing.T) {
@@ -76,7 +76,7 @@ func TestCmdStartReading_AlreadyActive(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "already reading")
+	assert.Contains(t, allText, "já está lendo")
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +94,7 @@ func TestCmdNextChunk_NoActiveReading(t *testing.T) {
 	orch.cmdNextChunk(ctx, user, "chat1")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "not currently reading")
+	assert.Contains(t, mc.SentMessages[0].Text, "não está lendo")
 }
 
 func TestCmdNextChunk_BookFinished(t *testing.T) {
@@ -112,8 +112,8 @@ func TestCmdNextChunk_BookFinished(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Congratulations")
-	assert.Contains(t, allText, "finished")
+	assert.Contains(t, allText, "Parabéns")
+	assert.Contains(t, allText, "terminou de ler")
 }
 
 func TestCmdNextChunk_SingleChunk(t *testing.T) {
@@ -166,7 +166,7 @@ func TestCmdNextChunk_MultiSpeed(t *testing.T) {
 
 	allText := joinMessages(msgs)
 	assert.Contains(t, allText, "First chunk")
-	assert.Contains(t, allText, "Sending")
+	assert.Contains(t, allText, "Enviando")
 	assert.Contains(t, allText, "Second chunk")
 }
 
@@ -185,7 +185,7 @@ func TestCmdPauseReading_NoActive(t *testing.T) {
 	orch.cmdPauseReading(ctx, user, "chat1")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "not currently reading")
+	assert.Contains(t, mc.SentMessages[0].Text, "não está lendo")
 }
 
 func TestCmdPauseReading_Success(t *testing.T) {
@@ -207,7 +207,7 @@ func TestCmdPauseReading_Success(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Paused")
+	assert.Contains(t, allText, "Pausado")
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +225,7 @@ func TestCmdResumeReading_NoPaused(t *testing.T) {
 	orch.cmdResumeReading(ctx, user, "chat1")
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "don't have any paused")
+	assert.Contains(t, mc.SentMessages[0].Text, "nenhum livro pausado")
 }
 
 func TestCmdResumeReading_SinglePaused(t *testing.T) {
@@ -246,7 +246,7 @@ func TestCmdResumeReading_SinglePaused(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Resumed")
+	assert.Contains(t, allText, "Retomado")
 }
 
 func TestCmdResumeReading_MultiplePaused(t *testing.T) {
@@ -266,7 +266,7 @@ func TestCmdResumeReading_MultiplePaused(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
-	assert.Contains(t, allText, "Paused Books")
+	assert.Contains(t, allText, "Livros Pausados")
 	assert.Contains(t, allText, "First Book")
 	assert.Contains(t, allText, "Second Book")
 }
@@ -285,19 +285,19 @@ func TestCmdSetSpeed(t *testing.T) {
 		{
 			name:         "zero",
 			speed:        0,
-			wantContains: "at least 1",
+			wantContains: "pelo menos 1",
 		},
 		{
 			name:         "no active reading",
 			speed:        3,
 			setupActive:  false,
-			wantContains: "not currently reading",
+			wantContains: "não está lendo",
 		},
 		{
 			name:         "success",
 			speed:        3,
 			setupActive:  true,
-			wantContains: "Speed Updated",
+			wantContains: "Velocidade de Leitura Atualizada",
 		},
 	}
 

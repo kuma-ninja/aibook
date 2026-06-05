@@ -95,7 +95,7 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("🔥 PANIC in handleMessage: %v\n%s", r, debug.Stack())
-			b.sendError(ctx, msg.ChatID, "Sorry, something went wrong. Please try again.")
+			b.sendError(ctx, msg.ChatID, msgErrSomethingWentWrong)
 		}
 	}()
 
@@ -105,7 +105,7 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	user, err := b.getOrCreateUser(ctx, msg)
 	if err != nil {
 		log.Printf("❌ Failed to get/create user: %v", err)
-		b.sendError(ctx, msg.ChatID, "Sorry, I encountered an error. Please try again.")
+		b.sendError(ctx, msg.ChatID, msgErrGeneric)
 		return
 	}
 
@@ -123,7 +123,7 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	intent, err := b.router.Route(ctx, msg.Text)
 	if err != nil {
 		log.Printf("❌ Router error: %v", err)
-		b.sendError(ctx, msg.ChatID, "Sorry, I couldn't understand that. Try \"help\" to see what I can do.")
+		b.sendError(ctx, msg.ChatID, msgErrDidntUnderstand)
 		return
 	}
 
@@ -185,7 +185,7 @@ func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.U
 		}
 		b.handleQuestionText(ctx, user, chatID, question)
 	case IntentOutOfScope:
-		b.sendMessage(ctx, chatID, "I'm a reading companion, so I can only help with the book you're reading. Try asking about your current book, or say \"list books\" to start a new one.")
+		b.sendMessage(ctx, chatID, msgOutOfScope)
 	default:
 		log.Printf("⚠️ Router returned unknown intent %q", intent.Name)
 		b.handleQuestionText(ctx, user, chatID, fmt.Sprintf("%v", intent.Arguments))
@@ -196,27 +196,27 @@ func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.U
 func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repository.User, chatID, title string) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		b.sendMessage(ctx, chatID, "Which book would you like to start? Say \"list books\" to see the options.")
+		b.sendMessage(ctx, chatID, msgWhichBookToStart)
 		return
 	}
 
 	books, err := b.bookManager.ListVisibleToUser(ctx, user.ID)
 	if err != nil {
-		b.sendError(ctx, chatID, "Failed to look up books")
+		b.sendError(ctx, chatID, msgErrLookUpBooks)
 		return
 	}
 
 	matches := matchBooks(books, title)
 	switch len(matches) {
 	case 0:
-		b.sendMessage(ctx, chatID, fmt.Sprintf("📚 I couldn't find a book matching \"%s\". Say \"list books\" to see what's available.", title))
+		b.sendMessage(ctx, chatID, fmt.Sprintf(msgNoBookMatchF, title))
 	case 1:
 		b.cmdStartReading(ctx, user, chatID, matches[0])
 	default:
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "📚 Multiple books match \"%s\". Which one?\n\n", title)
+		fmt.Fprintf(&sb, msgMultipleBooksMatchF, title)
 		for i, m := range matches {
-			fmt.Fprintf(&sb, "%d. **%s** by %s\n", i+1, m.Title, m.Author)
+			fmt.Fprintf(&sb, msgBookByAuthorItemF, i+1, m.Title, m.Author)
 		}
 		b.sendMessage(ctx, chatID, sb.String())
 	}

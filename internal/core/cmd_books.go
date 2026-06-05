@@ -13,48 +13,34 @@ import (
 )
 
 func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
-	help := `📚 **AIBook Bot**
-
-Just tell me what you want to do — no commands needed.
-
-Try things like:
-• "next" or "keep going" — send the next part of your book
-• "start Harry Potter" — begin (or switch to) a book by name
-• "pause" / "resume" — control your reading session
-• "list books" — see what's available
-• "where am I?" — check your progress
-• "send 3 at a time" — change the chunk speed
-
-Or just ask me a question about what you've read!`
-
-	b.sendMessage(ctx, chatID, help)
+	b.sendMessage(ctx, chatID, msgHelp)
 }
 
 func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.User, chatID string) {
 	books, err := b.bookManager.ListVisibleToUser(ctx, user.ID)
 	if err != nil {
-		b.sendError(ctx, chatID, "Failed to list books")
+		b.sendError(ctx, chatID, msgErrListBooks)
 		return
 	}
 
 	if len(books) == 0 {
-		b.sendMessage(ctx, chatID, "📚 No books available yet.\n\nSend a PDF to add one to your private library, or wait for new public books to be added.")
+		b.sendMessage(ctx, chatID, msgNoBooksAvailable)
 		return
 	}
 
 	var response strings.Builder
-	response.WriteString("📚 **Available Books:**\n\n")
+	response.WriteString(msgAvailableBooksHeader)
 
 	for i, book := range books {
 		tag := ""
 		if book.OwnerUserID != nil {
 			tag = " 🔒"
 		}
-		fmt.Fprintf(&response, "%d. **%s**%s by %s\n", i+1, book.Title, tag, book.Author)
-		fmt.Fprintf(&response, "   Chunks: %d\n\n", book.TotalChunks)
+		fmt.Fprintf(&response, msgBookItemF, i+1, book.Title, tag, book.Author)
+		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
 	}
 
-	response.WriteString("Just say \"start <book title>\" to begin reading. 🔒 marks your private uploads.")
+	response.WriteString(msgAvailableBooksFooter)
 
 	b.sendMessage(ctx, chatID, response.String())
 }
@@ -77,16 +63,16 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 		user.Username, user.ID, fu.Filename, fu.Size, fu.MimeType)
 
 	if b.ingestion == nil {
-		b.sendMessage(ctx, msg.ChatID, "📎 PDF uploads aren't enabled on this server. Reach out to the admin.")
+		b.sendMessage(ctx, msg.ChatID, msgUploadsNotEnabled)
 		return
 	}
 
 	if !isPDFUpload(fu) {
-		b.sendMessage(ctx, msg.ChatID, "📎 I can only ingest PDF files right now. Please send a .pdf attachment.")
+		b.sendMessage(ctx, msg.ChatID, msgOnlyPDF)
 		return
 	}
 
-	b.sendMessage(ctx, msg.ChatID, fmt.Sprintf("📥 Adding **%s** to your library... this can take a moment.", titleFromFilename(fu.Filename)))
+	b.sendMessage(ctx, msg.ChatID, fmt.Sprintf(msgAddingToLibraryF, titleFromFilename(fu.Filename)))
 
 	ownerID := user.ID
 	result, err := b.ingestion.Ingest(ctx, service.IngestRequest{
@@ -98,12 +84,12 @@ func (b *BotOrchestrator) handleFileUpload(ctx context.Context, user *repository
 	})
 	if err != nil {
 		log.Printf("❌ Ingestion failed for %s/%s: %v", user.ID, fu.Filename, err)
-		b.sendError(ctx, msg.ChatID, "Sorry, I couldn't process that PDF. Please try a different file.")
+		b.sendError(ctx, msg.ChatID, msgErrProcessPDF)
 		return
 	}
 
 	b.sendMessage(ctx, msg.ChatID, fmt.Sprintf(
-		"✅ **%s** added to your library (%d chunks).\n\nSay \"start %s\" to begin reading.",
+		msgAddedToLibraryF,
 		result.Title, result.Chunks, result.Title,
 	))
 }
@@ -127,7 +113,7 @@ func titleFromFilename(filename string) string {
 		name = name[:i]
 	}
 	if name == "" {
-		name = "Untitled"
+		name = msgUntitled
 	}
 	return name
 }

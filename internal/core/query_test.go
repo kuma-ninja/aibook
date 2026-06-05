@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/kuma-ninja/aibook/internal/service"
@@ -42,7 +41,7 @@ func TestHandleQuery_EmptyContext(t *testing.T) {
 
 	response, err := qh.HandleQuery(ctx, "u1", "b1", "What is the character's name?")
 	require.NoError(t, err)
-	assert.Contains(t, response, "haven't started reading")
+	assert.Contains(t, response, "ainda não começou a ler")
 }
 
 func TestHandleQuery_SpoilerDetected(t *testing.T) {
@@ -55,20 +54,7 @@ func TestHandleQuery_SpoilerDetected(t *testing.T) {
 	response, err := qh.HandleQuery(ctx, "u1", "b1", "Does the hero die at the end?")
 	require.NoError(t, err)
 
-	validResponses := []string{
-		"can't answer",
-		"No spoilers",
-		"didn't get there",
-		"sounds like it might be ahead",
-	}
-	found := false
-	for _, v := range validResponses {
-		if strings.Contains(response, v) {
-			found = true
-			break
-		}
-	}
-	assert.True(t, found, "expected response to contain one of the anti-spoiler phrases, got: %s", response)
+	assert.Contains(t, msgSpoilerResponses, response, "expected one of the anti-spoiler phrases, got: %s", response)
 }
 
 func TestHandleQuery_ContextBuildError(t *testing.T) {

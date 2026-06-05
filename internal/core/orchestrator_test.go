@@ -31,7 +31,7 @@ func TestDispatchIntent_Routing(t *testing.T) {
 		{
 			name:         "list books empty",
 			intent:       &service.ToolCall{Name: IntentListBooks},
-			wantContains: "No books available",
+			wantContains: "não há livros disponíveis",
 		},
 		{
 			name:         "list books with books",
@@ -42,7 +42,7 @@ func TestDispatchIntent_Routing(t *testing.T) {
 		{
 			name:         "status no readings",
 			intent:       &service.ToolCall{Name: IntentStatus},
-			wantContains: "No Active Reading",
+			wantContains: "Nenhuma Sessão de Leitura Ativa",
 		},
 		{
 			name: "start no title",
@@ -50,7 +50,7 @@ func TestDispatchIntent_Routing(t *testing.T) {
 				Name:      IntentStart,
 				Arguments: map[string]any{"book_title": ""},
 			},
-			wantContains: "Which book",
+			wantContains: "Qual livro",
 		},
 		{
 			name: "start unknown title",
@@ -58,7 +58,7 @@ func TestDispatchIntent_Routing(t *testing.T) {
 				Name:      IntentStart,
 				Arguments: map[string]any{"book_title": "nonexistent"},
 			},
-			wantContains: "couldn't find",
+			wantContains: "Não encontrei nenhum livro",
 		},
 	}
 
@@ -101,7 +101,7 @@ func TestHandleStartIntent_AmbiguousMatch(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	text := mc.SentMessages[0].Text
-	assert.Contains(t, text, "Multiple books match")
+	assert.Contains(t, text, "Vários livros correspondem")
 	assert.Contains(t, text, "The Hobbit")
 	assert.Contains(t, text, "The Lord of the Rings")
 }

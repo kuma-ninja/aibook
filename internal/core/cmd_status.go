@@ -22,11 +22,11 @@ func (b *BotOrchestrator) handleQuestionText(ctx context.Context, user *reposito
 		response, err := b.queryHandler.HandleQuery(ctx, user.ID, p.BookID, question)
 		if err != nil {
 			log.Printf("❌ AI Error with book context: %v", err)
-			b.sendError(ctx, chatID, "Failed to process question with book context")
+			b.sendError(ctx, chatID, msgErrProcessQuestionCtx)
 			return
 		}
 
-		b.sendMessage(ctx, chatID, "📚 "+response)
+		b.sendMessage(ctx, chatID, msgBookAnswerPrefix+response)
 		return
 	}
 
@@ -35,19 +35,11 @@ func (b *BotOrchestrator) handleQuestionText(ctx context.Context, user *reposito
 	if err != nil {
 		log.Printf("❌ AI Error: %v", err)
 
-		errorMsg := fmt.Sprintf(`❌ **AI Error**
-
-I couldn't process your question right now.
-
-Error: %v
-
-Say "help" to see what I can do.`, err)
-
-		b.sendMessage(ctx, chatID, errorMsg)
+		b.sendMessage(ctx, chatID, fmt.Sprintf(msgAIErrorF, err))
 		return
 	}
 
-	b.sendMessage(ctx, chatID, "🤖 "+response)
+	b.sendMessage(ctx, chatID, msgGeneralAnswerPrefix+response)
 }
 
 func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, chatID string) {
@@ -55,13 +47,13 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 	// Get ALL reading sessions for this user (both active and paused)
 	activeReadings, err := b.progressRepo.GetActiveReadingsByUser(ctx, user.ID)
 	if err != nil {
-		b.sendError(ctx, chatID, "Failed to get reading progress")
+		b.sendError(ctx, chatID, msgErrGetProgress)
 		return
 	}
 
 	pausedReadings, err := b.progressRepo.GetPausedReadingsByUser(ctx, user.ID)
 	if err != nil {
-		b.sendError(ctx, chatID, "Failed to get reading progress")
+		b.sendError(ctx, chatID, msgErrGetProgress)
 		return
 	}
 
@@ -69,13 +61,13 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 	userReadings := append(activeReadings, pausedReadings...)
 
 	if len(userReadings) == 0 {
-		b.sendMessage(ctx, chatID, "📊 **No Active Reading Sessions**\n\nYou're not currently reading any books.\nSay \"list books\" to see what's available, then \"start <book title>\".")
+		b.sendMessage(ctx, chatID, msgNoActiveSessions)
 		return
 	}
 
 	// Build status message
 	var response strings.Builder
-	response.WriteString("📊 **Your Reading Progress**\n\n")
+	response.WriteString(msgStatusHeader)
 
 	for _, progress := range userReadings {
 		book, err := b.bookManager.GetBook(ctx, progress.BookID)
@@ -87,18 +79,18 @@ func (b *BotOrchestrator) cmdStatus(ctx context.Context, user *repository.User, 
 		if book.TotalChunks > 0 {
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
-		status := "▶️ Active"
+		status := msgStatusActive
 		if progress.IsPaused {
-			status = "⏸️ Paused"
+			status = msgStatusPaused
 		}
 
-		fmt.Fprintf(&response, "**%s**\n", book.Title)
-		fmt.Fprintf(&response, "  Status: %s\n", status)
-		fmt.Fprintf(&response, "  Progress: %d/%d chunks (%d%%)\n", progress.CurrentChunk, book.TotalChunks, percentage)
-		fmt.Fprintf(&response, "  Speed: %d message(s) at a time\n\n", progress.ReadingSpeed)
+		fmt.Fprintf(&response, msgStatusTitleF, book.Title)
+		fmt.Fprintf(&response, msgStatusStatusF, status)
+		fmt.Fprintf(&response, msgStatusProgressF, progress.CurrentChunk, book.TotalChunks, percentage)
+		fmt.Fprintf(&response, msgStatusSpeedF, progress.ReadingSpeed)
 	}
 
-	response.WriteString("Just say \"next\" to continue reading!")
+	response.WriteString(msgStatusFooter)
 
 	b.sendMessage(ctx, chatID, response.String())
 }
