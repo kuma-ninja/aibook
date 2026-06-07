@@ -76,6 +76,7 @@ func NewIngestHandler(svc *Service) http.HandlerFunc {
 			BlobName:    header.Filename,
 			Title:       title,
 			Author:      author,
+			Category:    strings.TrimSpace(r.FormValue("category")),
 			OwnerUserID: owner,
 			ChunkSize:   chunkSize,
 		}

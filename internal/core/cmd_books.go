@@ -37,6 +37,9 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.Use
 			tag = " 🔒"
 		}
 		fmt.Fprintf(&response, msgBookItemF, i+1, book.Title, tag, book.Author)
+		if book.Category != "" {
+			fmt.Fprintf(&response, msgBookCategoryF, book.Category)
+		}
 		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
 	}
 

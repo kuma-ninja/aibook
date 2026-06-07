@@ -98,6 +98,7 @@ Ou simplesmente me pergunte algo sobre o que você já leu!`
 	msgNoBooksAvailable     = "📚 Ainda não há livros disponíveis.\n\nEnvie um PDF para adicionar um à sua biblioteca privada, ou aguarde novos livros públicos."
 	msgAvailableBooksHeader = "📚 **Livros Disponíveis:**\n\n"
 	msgBookItemF            = "%d. **%s**%s por %s\n"
+	msgBookCategoryF        = "   Categoria: %s\n"
 	msgBookChunksF          = "   Trechos: %d\n\n"
 	msgAvailableBooksFooter = "Diga \"começar <título do livro>\" para começar a ler. 🔒 marca seus envios privados."
 	msgUploadsNotEnabled    = "📎 O envio de PDFs não está habilitado neste servidor. Fale com o administrador."
