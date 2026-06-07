@@ -222,8 +222,9 @@ func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repositor
 	}
 }
 
-// matchBooks returns books whose title contains the query (case-insensitive).
-// Falls back to exact-prefix match if too many results, then to substring.
+// matchBooks returns books whose title, author, or category contains the query
+// (case-insensitive). Prioritizes exact title > prefix > substring across all
+// searchable fields.
 func matchBooks(books []*repository.Book, query string) []*repository.Book {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -235,12 +236,14 @@ func matchBooks(books []*repository.Book, query string) []*repository.Book {
 	var substr []*repository.Book
 	for _, bk := range books {
 		t := strings.ToLower(bk.Title)
+		a := strings.ToLower(bk.Author)
+		c := strings.ToLower(bk.Category)
 		switch {
-		case t == q:
+		case t == q || a == q || c == q:
 			exact = append(exact, bk)
-		case strings.HasPrefix(t, q):
+		case strings.HasPrefix(t, q) || strings.HasPrefix(a, q) || strings.HasPrefix(c, q):
 			prefix = append(prefix, bk)
-		case strings.Contains(t, q):
+		case strings.Contains(t, q) || strings.Contains(a, q) || strings.Contains(c, q):
 			substr = append(substr, bk)
 		}
 	}

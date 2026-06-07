@@ -24,8 +24,9 @@ type Book struct {
 	ID          string
 	Title       string
 	Author      string
-	BlobURL     string // URL of the PDF in Azure Blob Storage
-	TotalChunks int    // Total number of text chunks
+	Category    string  // e.g. "literatura-brasileira"; empty = uncategorized
+	BlobURL     string  // URL of the PDF in Azure Blob Storage
+	TotalChunks int     // Total number of text chunks
 	OwnerUserID *string
 	CreatedAt   time.Time
 }

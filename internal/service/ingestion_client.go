@@ -8,6 +8,7 @@ type IngestRequest struct {
 	Filename    string  // original filename (becomes the blob name)
 	Title       string  // optional; ingestion service falls back to filename
 	Author      string  // optional; ingestion service falls back to "Unknown Author"
+	Category    string  // optional; e.g. "literatura-brasileira"
 	OwnerUserID *string // nil = public, set = private to that user
 }
 
@@ -15,6 +16,7 @@ type IngestRequest struct {
 type IngestResult struct {
 	BookID      string  `json:"book_id"`
 	Title       string  `json:"title"`
+	Category    string  `json:"category,omitempty"`
 	Chunks      int     `json:"chunks"`
 	BlobURL     string  `json:"blob_url"`
 	OwnerUserID *string `json:"owner_user_id"`

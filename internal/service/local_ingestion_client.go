@@ -28,6 +28,7 @@ func (c *LocalIngestionClient) Ingest(ctx context.Context, req IngestRequest) (*
 		BlobName:    blobNameFor(req.Filename),
 		Title:       req.Title,
 		Author:      req.Author,
+		Category:    req.Category,
 		OwnerUserID: req.OwnerUserID,
 	})
 	if err != nil {
@@ -36,6 +37,7 @@ func (c *LocalIngestionClient) Ingest(ctx context.Context, req IngestRequest) (*
 	return &IngestResult{
 		BookID:      result.BookID,
 		Title:       result.Title,
+		Category:    result.Category,
 		Chunks:      result.Chunks,
 		BlobURL:     result.BlobURL,
 		OwnerUserID: result.OwnerUserID,

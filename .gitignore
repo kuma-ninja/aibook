@@ -29,3 +29,4 @@ books/*.pdf
 # OS
 **/.DS_Store
 .planning/
+scripts/

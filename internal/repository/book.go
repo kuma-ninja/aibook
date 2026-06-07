@@ -29,14 +29,15 @@ func (r *PostgresBookRepository) Create(ctx context.Context, book *Book) error {
 	book.CreatedAt = time.Now()
 
 	query := `
-		INSERT INTO books (id, title, author, blob_url, total_chunks, owner_user_id, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO books (id, title, author, category, blob_url, total_chunks, owner_user_id, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
 		book.ID,
 		book.Title,
 		book.Author,
+		nullIfEmpty(book.Category),
 		book.BlobURL,
 		book.TotalChunks,
 		ownerArg(book.OwnerUserID),
@@ -53,17 +54,19 @@ func (r *PostgresBookRepository) Create(ctx context.Context, book *Book) error {
 // GetByID retrieves a book by ID
 func (r *PostgresBookRepository) GetByID(ctx context.Context, id string) (*Book, error) {
 	query := `
-		SELECT id, title, author, blob_url, total_chunks, owner_user_id, created_at
+		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
 		WHERE id = $1
 	`
 
 	book := &Book{}
 	var owner sql.NullString
+	var category sql.NullString
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
 		&book.ID,
 		&book.Title,
 		&book.Author,
+		&category,
 		&book.BlobURL,
 		&book.TotalChunks,
 		&owner,
@@ -78,13 +81,14 @@ func (r *PostgresBookRepository) GetByID(ctx context.Context, id string) (*Book,
 	}
 
 	book.OwnerUserID = nullStringPtr(owner)
+	book.Category = nullToEmpty(category)
 	return book, nil
 }
 
 // List retrieves all books (public + every user's private).
 func (r *PostgresBookRepository) List(ctx context.Context) ([]*Book, error) {
 	const query = `
-		SELECT id, title, author, blob_url, total_chunks, owner_user_id, created_at
+		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
 		ORDER BY created_at DESC
 	`
@@ -94,7 +98,7 @@ func (r *PostgresBookRepository) List(ctx context.Context) ([]*Book, error) {
 // ListVisibleToUser returns public books + books privately owned by userID.
 func (r *PostgresBookRepository) ListVisibleToUser(ctx context.Context, userID string) ([]*Book, error) {
 	const query = `
-		SELECT id, title, author, blob_url, total_chunks, owner_user_id, created_at
+		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
 		WHERE owner_user_id IS NULL OR owner_user_id = $1
 		ORDER BY created_at DESC
@@ -114,10 +118,12 @@ func (r *PostgresBookRepository) queryBooks(ctx context.Context, query string, a
 	for rows.Next() {
 		book := &Book{}
 		var owner sql.NullString
+		var category sql.NullString
 		if err := rows.Scan(
 			&book.ID,
 			&book.Title,
 			&book.Author,
+			&category,
 			&book.BlobURL,
 			&book.TotalChunks,
 			&owner,
@@ -126,6 +132,7 @@ func (r *PostgresBookRepository) queryBooks(ctx context.Context, query string, a
 			return nil, fmt.Errorf("failed to scan book: %w", err)
 		}
 		book.OwnerUserID = nullStringPtr(owner)
+		book.Category = nullToEmpty(category)
 		books = append(books, book)
 	}
 
@@ -140,13 +147,14 @@ func (r *PostgresBookRepository) queryBooks(ctx context.Context, query string, a
 func (r *PostgresBookRepository) Update(ctx context.Context, book *Book) error {
 	query := `
 		UPDATE books
-		SET title = $1, author = $2, blob_url = $3, total_chunks = $4
-		WHERE id = $5
+		SET title = $1, author = $2, category = $3, blob_url = $4, total_chunks = $5
+		WHERE id = $6
 	`
 
 	result, err := r.db.ExecContext(ctx, query,
 		book.Title,
 		book.Author,
+		nullIfEmpty(book.Category),
 		book.BlobURL,
 		book.TotalChunks,
 		book.ID,
@@ -205,4 +213,20 @@ func nullStringPtr(n sql.NullString) *string {
 	}
 	v := n.String
 	return &v
+}
+
+// nullToEmpty converts a sql.NullString to a plain string (empty if NULL).
+func nullToEmpty(n sql.NullString) string {
+	if !n.Valid {
+		return ""
+	}
+	return n.String
+}
+
+// nullIfEmpty returns nil for empty strings so they are stored as SQL NULL.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

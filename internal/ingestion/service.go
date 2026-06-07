@@ -42,6 +42,7 @@ type Request struct {
 	BlobName    string  // name to use when uploading to blob storage
 	Title       string  // book title
 	Author      string  // book author (defaults to "Unknown Author" if empty)
+	Category    string  // e.g. "literatura-brasileira"; empty = uncategorized
 	OwnerUserID *string // nil = public, set = private to that user
 	ChunkSize   int     // 0 = use DefaultChunkSize
 }
@@ -50,6 +51,7 @@ type Request struct {
 type Result struct {
 	BookID      string  `json:"book_id"`
 	Title       string  `json:"title"`
+	Category    string  `json:"category,omitempty"`
 	Chunks      int     `json:"chunks"`
 	BlobURL     string  `json:"blob_url"`
 	OwnerUserID *string `json:"owner_user_id"`
@@ -94,6 +96,7 @@ func (s *Service) Ingest(ctx context.Context, req Request) (*Result, error) {
 	book := &repository.Book{
 		Title:       req.Title,
 		Author:      author,
+		Category:    req.Category,
 		BlobURL:     blobURL,
 		TotalChunks: len(chunks),
 		OwnerUserID: req.OwnerUserID,
@@ -122,6 +125,7 @@ func (s *Service) Ingest(ctx context.Context, req Request) (*Result, error) {
 	return &Result{
 		BookID:      book.ID,
 		Title:       book.Title,
+		Category:    req.Category,
 		Chunks:      len(chunks),
 		BlobURL:     blobURL,
 		OwnerUserID: req.OwnerUserID,
