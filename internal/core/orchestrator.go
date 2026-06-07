@@ -167,7 +167,15 @@ func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.U
 	case IntentResume:
 		b.cmdResumeReading(ctx, user, chatID)
 	case IntentListBooks:
-		b.cmdListBooks(ctx, user, chatID)
+		category, _ := intent.Arguments["category"].(string)
+		page := intArg(intent.Arguments, "page")
+		if page <= 0 {
+			page = 1
+		}
+		b.cmdListBooksPaginated(ctx, user, chatID, category, page)
+	case IntentSearchBooks:
+		query, _ := intent.Arguments["query"].(string)
+		b.cmdSearchBooks(ctx, user, chatID, query)
 	case IntentStatus:
 		b.cmdStatus(ctx, user, chatID)
 	case IntentHelp:

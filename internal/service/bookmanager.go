@@ -40,6 +40,21 @@ func (bm *BookManager) ListVisibleToUser(ctx context.Context, userID string) ([]
 	return bm.bookRepo.ListVisibleToUser(ctx, userID)
 }
 
+// ListVisibleToUserPaginated returns a page of books visible to the user,
+// optionally filtered by category. Returns books and total count.
+func (bm *BookManager) ListVisibleToUserPaginated(ctx context.Context, userID, category string, page, pageSize int) ([]*repository.Book, int, error) {
+	offset := (page - 1) * pageSize
+	if offset < 0 {
+		offset = 0
+	}
+	return bm.bookRepo.ListVisibleToUserPaginated(ctx, userID, category, offset, pageSize)
+}
+
+// SearchVisibleToUser searches books by title, author, or category.
+func (bm *BookManager) SearchVisibleToUser(ctx context.Context, userID, query string, limit int) ([]*repository.Book, error) {
+	return bm.bookRepo.SearchVisibleToUser(ctx, userID, query, limit)
+}
+
 // DeleteBook removes a book and all its chunks (via cascade).
 func (bm *BookManager) DeleteBook(ctx context.Context, bookID string) error {
 	return bm.bookRepo.Delete(ctx, bookID)

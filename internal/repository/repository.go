@@ -96,6 +96,15 @@ type BookRepository interface {
 	// books privately owned by the given user.
 	ListVisibleToUser(ctx context.Context, userID string) ([]*Book, error)
 
+	// ListVisibleToUserPaginated returns a page of books visible to the user,
+	// optionally filtered by category. Results are sorted by title.
+	// Returns the books and total count (for pagination).
+	ListVisibleToUserPaginated(ctx context.Context, userID, category string, offset, limit int) ([]*Book, int, error)
+
+	// SearchVisibleToUser searches books by title, author, or category using
+	// case-insensitive substring matching. Results sorted by title, capped at limit.
+	SearchVisibleToUser(ctx context.Context, userID, query string, limit int) ([]*Book, error)
+
 	// Update updates an existing book
 	Update(ctx context.Context, book *Book) error
 

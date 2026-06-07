@@ -37,7 +37,10 @@ Tool selection:
 - "start <title>", "read <title>", "open <title>", "I want to read <title>" → start_reading (pass the title verbatim in book_title)
 - "pause", "stop for now" → pause
 - "resume", "pick up where I left off" → resume
-- "what books do you have", "list books", "show library" → list_books
+- "what books do you have", "list books", "show library" → list_books (no arguments)
+- "list books page 3", "página 2", "page 5" → list_books (pass page number)
+- "list <category>", "show literatura-brasileira", "listar literatura-brasileira" → list_books (pass category)
+- "search <query>", "find <query>", "buscar <query>", "procurar <query>" → search_books (pass the query)
 - "where am I", "my progress", "how far have I read" → status
 - "send N at a time", "go faster", "slow down", "X chunks per turn" → set_speed (pass the integer in messages_per_turn)
 - "help", "what can you do" → help
@@ -86,7 +89,20 @@ ROUTER_TOOLS: list[Tool] = [
     ),
     _func("pause", "Pause the user's active reading session."),
     _func("resume", "Resume a previously paused reading session."),
-    _func("list_books", "List the books available in the library."),
+    _func(
+        "list_books",
+        "List the books available in the library. Supports optional category filter and pagination.",
+        properties={
+            "category": {"type": "string", "description": "Optional category slug to filter by (e.g. 'literatura-brasileira'). Omit to list all."},
+            "page": {"type": "integer", "description": "Page number (1-based). Omit or pass 1 for the first page.", "minimum": 1},
+        },
+    ),
+    _func(
+        "search_books",
+        "Search for books by title, author, or category. Use when user wants to find a specific book.",
+        properties={"query": {"type": "string", "description": "Search query — title, author name, or category the user is looking for."}},
+        required=["query"],
+    ),
     _func("status", "Show the user's reading progress for their active book(s)."),
     _func(
         "set_speed",

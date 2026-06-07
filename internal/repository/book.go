@@ -90,7 +90,7 @@ func (r *PostgresBookRepository) List(ctx context.Context) ([]*Book, error) {
 	const query = `
 		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
-		ORDER BY created_at DESC
+		ORDER BY title ASC
 	`
 	return r.queryBooks(ctx, query)
 }
@@ -101,7 +101,7 @@ func (r *PostgresBookRepository) ListVisibleToUser(ctx context.Context, userID s
 		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
 		WHERE owner_user_id IS NULL OR owner_user_id = $1
-		ORDER BY created_at DESC
+		ORDER BY title ASC
 	`
 	return r.queryBooks(ctx, query, userID)
 }
@@ -229,4 +229,64 @@ func nullIfEmpty(s string) any {
 		return nil
 	}
 	return s
+}
+
+// ListVisibleToUserPaginated returns a page of books visible to the user,
+// optionally filtered by category. Results are sorted by title.
+func (r *PostgresBookRepository) ListVisibleToUserPaginated(ctx context.Context, userID, category string, offset, limit int) ([]*Book, int, error) {
+	var countQuery, dataQuery string
+	var args []any
+
+	if category == "" {
+		countQuery = `SELECT COUNT(*) FROM books WHERE owner_user_id IS NULL OR owner_user_id = $1`
+		dataQuery = `
+			SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
+			FROM books
+			WHERE owner_user_id IS NULL OR owner_user_id = $1
+			ORDER BY title ASC
+			LIMIT $2 OFFSET $3
+		`
+		args = []any{userID, limit, offset}
+	} else {
+		countQuery = `SELECT COUNT(*) FROM books WHERE (owner_user_id IS NULL OR owner_user_id = $1) AND category = $2`
+		dataQuery = `
+			SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
+			FROM books
+			WHERE (owner_user_id IS NULL OR owner_user_id = $1) AND category = $2
+			ORDER BY title ASC
+			LIMIT $3 OFFSET $4
+		`
+		args = []any{userID, category, limit, offset}
+	}
+
+	var total int
+	countArgs := args[:1]
+	if category != "" {
+		countArgs = args[:2]
+	}
+	if err := r.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("failed to count books: %w", err)
+	}
+
+	books, err := r.queryBooks(ctx, dataQuery, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return books, total, nil
+}
+
+// SearchVisibleToUser searches books by title, author, or category using
+// case-insensitive substring matching. Results sorted by title, capped at limit.
+func (r *PostgresBookRepository) SearchVisibleToUser(ctx context.Context, userID, query string, limit int) ([]*Book, error) {
+	pattern := "%" + query + "%"
+	sqlQuery := `
+		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
+		FROM books
+		WHERE (owner_user_id IS NULL OR owner_user_id = $1)
+		  AND (title ILIKE $2 OR author ILIKE $2 OR category ILIKE $2)
+		ORDER BY title ASC
+		LIMIT $3
+	`
+	return r.queryBooks(ctx, sqlQuery, userID, pattern, limit)
 }
