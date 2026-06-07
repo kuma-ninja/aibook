@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -72,6 +73,45 @@ func (m *mockBookRepoForBM) Delete(ctx context.Context, id string) error {
 	}
 	delete(m.books, id)
 	return nil
+}
+
+func (m *mockBookRepoForBM) ListVisibleToUserPaginated(_ context.Context, userID, category string, offset, limit int) ([]*repository.Book, int, error) {
+	all, _ := m.ListVisibleToUser(context.Background(), userID)
+	if category != "" {
+		var filtered []*repository.Book
+		for _, b := range all {
+			if b.Category == category {
+				filtered = append(filtered, b)
+			}
+		}
+		all = filtered
+	}
+	total := len(all)
+	if offset >= total {
+		return nil, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return all[offset:end], total, nil
+}
+
+func (m *mockBookRepoForBM) SearchVisibleToUser(_ context.Context, userID, query string, limit int) ([]*repository.Book, error) {
+	all, _ := m.ListVisibleToUser(context.Background(), userID)
+	q := strings.ToLower(query)
+	var results []*repository.Book
+	for _, b := range all {
+		if strings.Contains(strings.ToLower(b.Title), q) ||
+			strings.Contains(strings.ToLower(b.Author), q) ||
+			strings.Contains(strings.ToLower(b.Category), q) {
+			results = append(results, b)
+			if len(results) >= limit {
+				break
+			}
+		}
+	}
+	return results, nil
 }
 
 type mockChunkRepoForBM struct {

@@ -17,19 +17,77 @@ func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
 }
 
 func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.User, chatID string) {
-	books, err := b.bookManager.ListVisibleToUser(ctx, user.ID)
+	b.cmdListBooksPaginated(ctx, user, chatID, "", 1)
+}
+
+const booksPageSize = 10
+
+func (b *BotOrchestrator) cmdListBooksPaginated(ctx context.Context, user *repository.User, chatID, category string, page int) {
+	books, total, err := b.bookManager.ListVisibleToUserPaginated(ctx, user.ID, category, page, booksPageSize)
+	if err != nil {
+		b.sendError(ctx, chatID, msgErrListBooks)
+		return
+	}
+
+	if total == 0 {
+		if category != "" {
+			b.sendMessage(ctx, chatID, fmt.Sprintf(msgNoBooksInCategoryF, category))
+		} else {
+			b.sendMessage(ctx, chatID, msgNoBooksAvailable)
+		}
+		return
+	}
+
+	totalPages := (total + booksPageSize - 1) / booksPageSize
+	if page > totalPages {
+		page = totalPages
+	}
+
+	var response strings.Builder
+	if category != "" {
+		fmt.Fprintf(&response, msgAvailableBooksHeaderCategoryF, category)
+	} else {
+		response.WriteString(msgAvailableBooksHeader)
+	}
+
+	startIdx := (page - 1) * booksPageSize
+	for i, book := range books {
+		tag := ""
+		if book.OwnerUserID != nil {
+			tag = " 🔒"
+		}
+		fmt.Fprintf(&response, msgBookItemF, startIdx+i+1, book.Title, tag, book.Author)
+		if book.Category != "" {
+			fmt.Fprintf(&response, msgBookCategoryF, book.Category)
+		}
+		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
+	}
+
+	fmt.Fprintf(&response, msgPageFooterF, page, totalPages, total)
+
+	b.sendMessage(ctx, chatID, response.String())
+}
+
+func (b *BotOrchestrator) cmdSearchBooks(ctx context.Context, user *repository.User, chatID, query string) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		b.sendMessage(ctx, chatID, msgSearchEmpty)
+		return
+	}
+
+	books, err := b.bookManager.SearchVisibleToUser(ctx, user.ID, query, booksPageSize)
 	if err != nil {
 		b.sendError(ctx, chatID, msgErrListBooks)
 		return
 	}
 
 	if len(books) == 0 {
-		b.sendMessage(ctx, chatID, msgNoBooksAvailable)
+		b.sendMessage(ctx, chatID, fmt.Sprintf(msgNoBookMatchF, query))
 		return
 	}
 
 	var response strings.Builder
-	response.WriteString(msgAvailableBooksHeader)
+	fmt.Fprintf(&response, msgSearchResultsHeaderF, query, len(books))
 
 	for i, book := range books {
 		tag := ""
@@ -43,8 +101,7 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.Use
 		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
 	}
 
-	response.WriteString(msgAvailableBooksFooter)
-
+	response.WriteString(msgSearchFooter)
 	b.sendMessage(ctx, chatID, response.String())
 }
 

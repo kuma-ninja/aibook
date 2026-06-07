@@ -243,6 +243,56 @@ func (m *MockBookRepo) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *MockBookRepo) ListVisibleToUserPaginated(_ context.Context, userID, category string, offset, limit int) ([]*repository.Book, int, error) {
+	visible := filterVisible(m.allBooks(), userID)
+	if category != "" {
+		var filtered []*repository.Book
+		for _, b := range visible {
+			if b.Category == category {
+				filtered = append(filtered, b)
+			}
+		}
+		visible = filtered
+	}
+	total := len(visible)
+	if offset >= total {
+		return nil, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return visible[offset:end], total, nil
+}
+
+func (m *MockBookRepo) SearchVisibleToUser(_ context.Context, userID, query string, limit int) ([]*repository.Book, error) {
+	visible := filterVisible(m.allBooks(), userID)
+	q := strings.ToLower(query)
+	var results []*repository.Book
+	for _, b := range visible {
+		if strings.Contains(strings.ToLower(b.Title), q) ||
+			strings.Contains(strings.ToLower(b.Author), q) ||
+			strings.Contains(strings.ToLower(b.Category), q) {
+			results = append(results, b)
+			if len(results) >= limit {
+				break
+			}
+		}
+	}
+	return results, nil
+}
+
+func (m *MockBookRepo) allBooks() []*repository.Book {
+	if m.ListBooks != nil {
+		return m.ListBooks
+	}
+	var all []*repository.Book
+	for _, b := range m.Books {
+		all = append(all, b)
+	}
+	return all
+}
+
 // ---------------------------------------------------------------------------
 // MockProgressRepo implements repository.ProgressRepository
 // ---------------------------------------------------------------------------

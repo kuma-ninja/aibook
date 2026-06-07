@@ -16,6 +16,7 @@ const (
 	IntentPause       = "pause"
 	IntentResume      = "resume"
 	IntentListBooks   = "list_books"
+	IntentSearchBooks = "search_books"
 	IntentStatus      = "status"
 	IntentSetSpeed    = "set_speed"
 	IntentHelp        = "help"
