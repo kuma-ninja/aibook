@@ -37,8 +37,10 @@ func setupInMemoryDB() (*sql.DB, error) {
 		id TEXT PRIMARY KEY,
 		title TEXT NOT NULL,
 		author TEXT NOT NULL,
+		category TEXT,
 		blob_url TEXT NOT NULL DEFAULT '',
 		total_chunks INTEGER NOT NULL,
+		owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
 		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 
