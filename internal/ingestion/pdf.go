@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
 )
@@ -44,12 +45,23 @@ func ParsePDF(_ context.Context, pdfPath string, chunkSize int) ([]Chunk, error)
 		sb.WriteString("\n\n")
 	}
 
-	text := strings.TrimSpace(sb.String())
+	text := strings.TrimSpace(sanitizeText(sb.String()))
 	if text == "" {
 		return nil, fmt.Errorf("pdf contains no extractable text")
 	}
 
 	return splitIntoChunks(text, chunkSize), nil
+}
+
+// sanitizeText makes extracted PDF text safe to store in a PostgreSQL text
+// column. PDF text extraction can emit invalid UTF-8 byte sequences (and NUL
+// bytes), both of which Postgres rejects ("invalid byte sequence for encoding
+// UTF8"). Invalid sequences are replaced with the Unicode replacement
+// character; NUL bytes are dropped.
+func sanitizeText(s string) string {
+	s = strings.ToValidUTF8(s, "�")
+	s = strings.ReplaceAll(s, "\x00", "")
+	return s
 }
 
 // splitIntoChunks slices text into windows of ~chunkSize chars, preferring to
@@ -71,6 +83,13 @@ func splitIntoChunks(text string, chunkSize int) []Chunk {
 		if end < n {
 			if split := strings.LastIndex(text[i:end], " "); split > chunkSize/2 {
 				end = i + split
+			} else {
+				// No good whitespace break: back up to a rune boundary so we
+				// never cut a multi-byte UTF-8 character in half (which would
+				// produce an invalid byte sequence at the chunk edge).
+				for end > i && !utf8.RuneStart(text[end]) {
+					end--
+				}
 			}
 		}
 		piece := strings.TrimSpace(text[i:end])

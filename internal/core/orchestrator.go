@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime/debug"
 	"strings"
+	"unicode"
 
 	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
@@ -230,29 +231,32 @@ func (b *BotOrchestrator) handleStartIntent(ctx context.Context, user *repositor
 	}
 }
 
-// matchBooks returns books whose title, author, or category contains the query
-// (case-insensitive). Prioritizes exact title > prefix > substring across all
-// searchable fields.
+// matchBooks returns books whose title, author, or category matches the query
+// (case-insensitive). Prioritizes exact > prefix > word-subset across all
+// searchable fields. Matching is separator-insensitive: runs of non-alphanumeric
+// characters (spaces, hyphens, etc.) are normalized to single spaces, so
+// "a divina comedia" matches a book titled "a-divina-comedia-inferno".
 func matchBooks(books []*repository.Book, query string) []*repository.Book {
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := normalizeForSearch(query)
 	if q == "" {
 		return nil
 	}
+	tokens := strings.Fields(q)
 
 	var exact []*repository.Book
 	var prefix []*repository.Book
-	var substr []*repository.Book
+	var subset []*repository.Book
 	for _, bk := range books {
-		t := strings.ToLower(bk.Title)
-		a := strings.ToLower(bk.Author)
-		c := strings.ToLower(bk.Category)
+		t := normalizeForSearch(bk.Title)
+		a := normalizeForSearch(bk.Author)
+		c := normalizeForSearch(bk.Category)
 		switch {
 		case t == q || a == q || c == q:
 			exact = append(exact, bk)
 		case strings.HasPrefix(t, q) || strings.HasPrefix(a, q) || strings.HasPrefix(c, q):
 			prefix = append(prefix, bk)
-		case strings.Contains(t, q) || strings.Contains(a, q) || strings.Contains(c, q):
-			substr = append(substr, bk)
+		case allTokensIn(tokens, t) || allTokensIn(tokens, a) || allTokensIn(tokens, c):
+			subset = append(subset, bk)
 		}
 	}
 
@@ -262,7 +266,26 @@ func matchBooks(books []*repository.Book, query string) []*repository.Book {
 	if len(prefix) > 0 {
 		return prefix
 	}
-	return substr
+	return subset
+}
+
+// normalizeForSearch lowercases s and collapses every run of non-letter/
+// non-digit characters into a single space, trimming the ends. This makes
+// matching insensitive to separator style ("a-b", "a b", "a_b" all become "a b").
+func normalizeForSearch(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
+}
+
+// allTokensIn reports whether every token is a substring of text.
+func allTokensIn(tokens []string, text string) bool {
+	for _, tok := range tokens {
+		if !strings.Contains(text, tok) {
+			return false
+		}
+	}
+	return len(tokens) > 0
 }
 
 // intArg coerces a JSON-decoded value (often float64) into an int.
