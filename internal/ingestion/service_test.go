@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,6 +34,29 @@ func TestSplitIntoChunks_BasicWindow(t *testing.T) {
 func TestSplitIntoChunks_EmptyInput(t *testing.T) {
 	assert.Nil(t, splitIntoChunks("", 100))
 	assert.Nil(t, splitIntoChunks("   \n  ", 100))
+}
+
+func TestSplitIntoChunks_NeverCutsRune(t *testing.T) {
+	// Accented Portuguese text with no spaces forces the cut to land inside
+	// a multi-byte rune unless the splitter is rune-aware. Every chunk must
+	// remain valid UTF-8 (Postgres rejects anything else).
+	text := strings.Repeat("ção", 100) // each "ção" is 5 bytes (ç, ã 2 bytes each)
+	for _, c := range splitIntoChunks(text, 8) {
+		assert.True(t, utf8.ValidString(c.Text), "chunk must be valid UTF-8: %q", c.Text)
+	}
+}
+
+func TestSanitizeText_StripsInvalidBytesAndNUL(t *testing.T) {
+	// 0xEF 0xBF without a valid third continuation byte is the exact invalid
+	// sequence Postgres rejected in production, plus an embedded NUL.
+	dirty := "noites\xef\xbfbrancas\x00fim"
+	got := sanitizeText(dirty)
+
+	assert.True(t, utf8.ValidString(got), "output must be valid UTF-8")
+	assert.NotContains(t, got, "\x00", "NUL bytes must be stripped")
+	assert.Contains(t, got, "noites")
+	assert.Contains(t, got, "brancas")
+	assert.Contains(t, got, "fim")
 }
 
 func TestParsePDF_NonexistentFile(t *testing.T) {

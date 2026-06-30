@@ -135,6 +135,21 @@ func TestMatchBooks(t *testing.T) {
 	t.Run("no match returns nothing", func(t *testing.T) {
 		assert.Empty(t, matchBooks(books, "moby dick"))
 	})
+
+	t.Run("separator-insensitive matching", func(t *testing.T) {
+		hyphenated := []*repository.Book{
+			{ID: "b1", Title: "a-divina-comedia-inferno"},
+			{ID: "b2", Title: "a-divina-comedia-purgatorio"},
+			{ID: "b3", Title: "a-divina-comedia-paraiso"},
+		}
+
+		// Spaces in the query match hyphens in the title.
+		assert.Len(t, matchBooks(hyphenated, "a divina comedia"), 3)
+		// Hyphens in the query match hyphens in the title.
+		assert.Len(t, matchBooks(hyphenated, "divina-comedia"), 3)
+		// Out-of-order words still match via the word-subset tier.
+		assert.Len(t, matchBooks(hyphenated, "inferno comedia"), 1)
+	})
 }
 
 // ---------------------------------------------------------------------------
