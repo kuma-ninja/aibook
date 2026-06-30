@@ -21,7 +21,7 @@ func TestCmdHelp(t *testing.T) {
 
 	require.NotEmpty(t, mc.SentMessages)
 	helpText := mc.SentMessages[0].Text
-	assert.Contains(t, helpText, "AIBook Bot")
+	assert.Contains(t, helpText, "Urso Leitor")
 	assert.Contains(t, helpText, "próximo")
 	assert.Contains(t, helpText, "listar livros")
 	assert.Contains(t, helpText, "começar")
