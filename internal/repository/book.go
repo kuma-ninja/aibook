@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -277,16 +279,36 @@ func (r *PostgresBookRepository) ListVisibleToUserPaginated(ctx context.Context,
 }
 
 // SearchVisibleToUser searches books by title, author, or category using
-// case-insensitive substring matching. Results sorted by title, capped at limit.
+// case-insensitive matching. The query is split into words on any non-letter/
+// non-digit separator (whitespace, hyphens, etc.), and every word must match
+// (as a substring) at least one of title/author/category. This makes the search
+// symmetric across separators, so "divina comedia" and "divina-comedia" each
+// match a book titled either way. Results sorted by title, capped at limit.
 func (r *PostgresBookRepository) SearchVisibleToUser(ctx context.Context, userID, query string, limit int) ([]*Book, error) {
-	pattern := "%" + query + "%"
-	sqlQuery := `
+	words := strings.FieldsFunc(query, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if len(words) == 0 {
+		return []*Book{}, nil
+	}
+
+	args := []any{userID}
+	conditions := []string{"(owner_user_id IS NULL OR owner_user_id = $1)"}
+	for _, w := range words {
+		args = append(args, "%"+w+"%")
+		p := fmt.Sprintf("$%d", len(args))
+		conditions = append(conditions,
+			fmt.Sprintf("(title ILIKE %[1]s OR author ILIKE %[1]s OR category ILIKE %[1]s)", p))
+	}
+	args = append(args, limit)
+
+	sqlQuery := fmt.Sprintf(`
 		SELECT id, title, author, category, blob_url, total_chunks, owner_user_id, created_at
 		FROM books
-		WHERE (owner_user_id IS NULL OR owner_user_id = $1)
-		  AND (title ILIKE $2 OR author ILIKE $2 OR category ILIKE $2)
+		WHERE %s
 		ORDER BY title ASC
-		LIMIT $3
-	`
-	return r.queryBooks(ctx, sqlQuery, userID, pattern, limit)
+		LIMIT $%d
+	`, strings.Join(conditions, " AND "), len(args))
+
+	return r.queryBooks(ctx, sqlQuery, args...)
 }

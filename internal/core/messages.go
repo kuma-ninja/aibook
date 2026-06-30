@@ -80,19 +80,22 @@ const (
 	msgStatusFooter     = "Diga \"próximo\" para continuar lendo!"
 
 	// Help.
-	msgHelp = `📚 **AIBook Bot**
+	msgHelp = `📚 **Urso Leitor**
 
 Apenas me diga o que você quer fazer — sem comandos.
 
 Experimente coisas como:
 • "próximo" ou "continuar" — enviar a próxima parte do seu livro
-• "começar Harry Potter" — iniciar (ou trocar para) um livro pelo nome
+• "começar Vidas Secas" — iniciar (ou trocar para) um livro pelo nome
 • "pausar" / "retomar" — controlar sua sessão de leitura
 • "listar livros" — ver o que está disponível
 • "onde eu estou?" — verificar seu progresso
 • "enviar 3 por vez" — mudar a velocidade dos trechos
 
 Ou simplesmente me pergunte algo sobre o que você já leu!`
+
+	// Appended to the help text when PDF uploads are enabled on this server.
+	msgHelpUploads = "\n\n📎 Quer ler um livro seu? É só me enviar um PDF que eu adiciono à sua biblioteca privada."
 
 	// Library / uploads.
 	msgNoBooksAvailable     = "📚 Ainda não há livros disponíveis.\n\nEnvie um PDF para adicionar um à sua biblioteca privada, ou aguarde novos livros públicos."

@@ -13,7 +13,11 @@ import (
 )
 
 func (b *BotOrchestrator) cmdHelp(ctx context.Context, chatID string) {
-	b.sendMessage(ctx, chatID, msgHelp)
+	help := msgHelp
+	if b.ingestion != nil {
+		help += msgHelpUploads
+	}
+	b.sendMessage(ctx, chatID, help)
 }
 
 func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.User, chatID string) {
