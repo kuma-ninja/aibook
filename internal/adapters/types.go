@@ -44,16 +44,38 @@ type IncomingMessage struct {
 
 	// FileUpload is set when the message contains a file attachment
 	FileUpload *FileUpload
+
+	// Action is set when the message is an interactive reply (e.g. a tapped
+	// WhatsApp button). It carries the button's ID so handlers can dispatch
+	// deterministically without going through the intent router. Empty for
+	// ordinary text/file messages.
+	Action string
+}
+
+// ReplyButton is a tappable quick-reply button. It maps to WhatsApp interactive
+// reply buttons; platforms that don't support buttons ignore these and send the
+// message Text only.
+type ReplyButton struct {
+	// ID is echoed back as IncomingMessage.Action when the button is tapped
+	// (WhatsApp caps this at 256 chars).
+	ID string
+	// Title is the visible label (WhatsApp caps this at 20 chars).
+	Title string
 }
 
 // OutgoingMessage represents a message to be sent to a platform
 type OutgoingMessage struct {
 	// ChatID is where to send the message
 	ChatID string
-	
+
 	// Text is the message content
 	Text string
-	
+
 	// ReplyToMessageID optionally specifies a message to reply to
 	ReplyToMessageID string
+
+	// Buttons, when non-empty, requests interactive reply buttons under the
+	// message. Only WhatsApp renders these; other adapters send Text only.
+	// WhatsApp allows at most 3 buttons and a body of ~1024 chars.
+	Buttons []ReplyButton
 }

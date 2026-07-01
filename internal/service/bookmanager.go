@@ -55,6 +55,12 @@ func (bm *BookManager) SearchVisibleToUser(ctx context.Context, userID, query st
 	return bm.bookRepo.SearchVisibleToUser(ctx, userID, query, limit)
 }
 
+// ListCategoriesVisibleToUser returns the distinct categories of books visible
+// to the user, sorted alphabetically.
+func (bm *BookManager) ListCategoriesVisibleToUser(ctx context.Context, userID string) ([]string, error) {
+	return bm.bookRepo.ListCategoriesVisibleToUser(ctx, userID)
+}
+
 // DeleteBook removes a book and all its chunks (via cascade).
 func (bm *BookManager) DeleteBook(ctx context.Context, bookID string) error {
 	return bm.bookRepo.Delete(ctx, bookID)

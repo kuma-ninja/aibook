@@ -282,6 +282,24 @@ func (m *MockBookRepo) SearchVisibleToUser(_ context.Context, userID, query stri
 	return results, nil
 }
 
+func (m *MockBookRepo) ListCategoriesVisibleToUser(_ context.Context, userID string) ([]string, error) {
+	visible := filterVisible(m.allBooks(), userID)
+	seen := make(map[string]struct{})
+	var categories []string
+	for _, b := range visible {
+		if b.Category == "" {
+			continue
+		}
+		if _, ok := seen[b.Category]; ok {
+			continue
+		}
+		seen[b.Category] = struct{}{}
+		categories = append(categories, b.Category)
+	}
+	sort.Strings(categories)
+	return categories, nil
+}
+
 func (m *MockBookRepo) allBooks() []*repository.Book {
 	if m.ListBooks != nil {
 		return m.ListBooks

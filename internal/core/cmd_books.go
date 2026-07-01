@@ -26,6 +26,13 @@ func (b *BotOrchestrator) cmdListBooks(ctx context.Context, user *repository.Use
 
 const booksPageSize = 10
 
+// Interactive button action IDs. Nav buttons encode the target page as
+// "books:<category>:<page>"; the categories button is a fixed ID.
+const (
+	actionBooksPrefix = "books:"
+	actionCategories  = "categories"
+)
+
 func (b *BotOrchestrator) cmdListBooksPaginated(ctx context.Context, user *repository.User, chatID, category string, page int) {
 	books, total, err := b.bookManager.ListVisibleToUserPaginated(ctx, user.ID, category, page, booksPageSize)
 	if err != nil {
@@ -64,11 +71,55 @@ func (b *BotOrchestrator) cmdListBooksPaginated(ctx context.Context, user *repos
 		if book.Category != "" {
 			fmt.Fprintf(&response, msgBookCategoryF, book.Category)
 		}
-		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
+		response.WriteString("\n")
 	}
 
 	fmt.Fprintf(&response, msgPageFooterF, page, totalPages, total)
 
+	b.sendMessageWithButtons(ctx, chatID, response.String(),
+		fmt.Sprintf(msgNavPromptF, page, totalPages),
+		navButtons(category, page, totalPages))
+}
+
+// navButtons builds the reply buttons shown under a book-list page:
+// ◀ Anterior (when not on page 1), Próxima ▶ (when more pages remain), and
+// 📂 Categorias. WhatsApp allows at most 3 buttons; this never exceeds that.
+func navButtons(category string, page, totalPages int) []adapters.ReplyButton {
+	navID := func(p int) string {
+		return fmt.Sprintf("%s%s:%d", actionBooksPrefix, category, p)
+	}
+	var buttons []adapters.ReplyButton
+	if page > 1 {
+		buttons = append(buttons, adapters.ReplyButton{ID: navID(page - 1), Title: msgBtnPrev})
+	}
+	if page < totalPages {
+		buttons = append(buttons, adapters.ReplyButton{ID: navID(page + 1), Title: msgBtnNext})
+	}
+	buttons = append(buttons, adapters.ReplyButton{ID: actionCategories, Title: msgBtnCategories})
+	return buttons
+}
+
+// cmdListCategories replies with the distinct categories visible to the user so
+// they can filter via "listar <categoria>". Rendered as text because a library
+// can have more categories than WhatsApp's 3-button limit.
+func (b *BotOrchestrator) cmdListCategories(ctx context.Context, user *repository.User, chatID string) {
+	categories, err := b.bookManager.ListCategoriesVisibleToUser(ctx, user.ID)
+	if err != nil {
+		b.sendError(ctx, chatID, msgErrListBooks)
+		return
+	}
+
+	if len(categories) == 0 {
+		b.sendMessage(ctx, chatID, msgNoCategories)
+		return
+	}
+
+	var response strings.Builder
+	response.WriteString(msgCategoriesHeader)
+	for _, c := range categories {
+		fmt.Fprintf(&response, msgCategoryItemF, c)
+	}
+	response.WriteString(msgCategoriesFooter)
 	b.sendMessage(ctx, chatID, response.String())
 }
 
@@ -102,7 +153,7 @@ func (b *BotOrchestrator) cmdSearchBooks(ctx context.Context, user *repository.U
 		if book.Category != "" {
 			fmt.Fprintf(&response, msgBookCategoryF, book.Category)
 		}
-		fmt.Fprintf(&response, msgBookChunksF, book.TotalChunks)
+		response.WriteString("\n")
 	}
 
 	response.WriteString(msgSearchFooter)

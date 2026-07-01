@@ -84,6 +84,43 @@ func TestDispatchIntent_Routing(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// handleAction (interactive button taps)
+// ---------------------------------------------------------------------------
+
+func TestHandleAction(t *testing.T) {
+	tests := []struct {
+		name         string
+		action       string
+		wantContains string
+	}{
+		{"categories", actionCategories, "Categorias disponíveis"},
+		{"books page nav", "books::2", "Livros Disponíveis"},
+		{"books category+page", "books:romance:1", "Livros — romance"},
+		{"unknown action is a no-op", "bogus", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orch, mc, ur, br, _, _ := newTestOrchestrator(t)
+			ctx := context.Background()
+
+			user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
+			ur.Users[user.ID] = user
+			br.Books["b1"] = &repository.Book{ID: "b1", Title: "Test Book", Author: "Author", Category: "romance"}
+
+			orch.handleAction(ctx, user, "chat1", tt.action)
+
+			if tt.wantContains == "" {
+				assert.Empty(t, mc.SentMessages, "unknown action should send nothing")
+				return
+			}
+			require.NotEmpty(t, mc.SentMessages)
+			assert.Contains(t, mc.SentMessages[0].Text, tt.wantContains)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
 // handleStartIntent fuzzy matching
 // ---------------------------------------------------------------------------
 

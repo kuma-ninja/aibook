@@ -105,6 +105,10 @@ type BookRepository interface {
 	// case-insensitive substring matching. Results sorted by title, capped at limit.
 	SearchVisibleToUser(ctx context.Context, userID, query string, limit int) ([]*Book, error)
 
+	// ListCategoriesVisibleToUser returns the distinct, non-empty categories of
+	// books visible to the user (public + their own), sorted alphabetically.
+	ListCategoriesVisibleToUser(ctx context.Context, userID string) ([]string, error)
+
 	// Update updates an existing book
 	Update(ctx context.Context, book *Book) error
 
