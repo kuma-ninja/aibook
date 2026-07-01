@@ -75,6 +75,25 @@ func TestCmdListBooks_WithBooks(t *testing.T) {
 	assert.Equal(t, msgBtnCategories, sent.Buttons[0].Title)
 }
 
+func TestCmdListBooks_ButtonSendFailsDegradesToText(t *testing.T) {
+	orch, mc, _, br, _, _ := newTestOrchestrator(t)
+	ctx := context.Background()
+
+	user := &repository.User{ID: "u1", ChatID: "chat1", Platform: "discord"}
+	br.Books["b1"] = &repository.Book{ID: "b1", Title: "First Book", Author: "Author A"}
+	mc.FailButtons = true // simulate WhatsApp rejecting the interactive message
+
+	orch.cmdListBooks(ctx, user, "chat1")
+
+	// The interactive send failed, but the user still gets the list as plain
+	// text (no buttons) instead of silence.
+	require.NotEmpty(t, mc.SentMessages)
+	last := mc.SentMessages[len(mc.SentMessages)-1]
+	assert.Empty(t, last.Buttons, "fallback message must not carry buttons")
+	assert.Contains(t, last.Text, "First Book")
+	assert.NotContains(t, last.Text, "instabilidade", "content should reach the user, not a maintenance notice")
+}
+
 func TestCmdListBooks_PaginationButtons(t *testing.T) {
 	orch, mc, _, br, _, _ := newTestOrchestrator(t)
 	ctx := context.Background()

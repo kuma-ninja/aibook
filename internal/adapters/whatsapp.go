@@ -131,9 +131,15 @@ type graphAPIInteractiveRequest struct {
 }
 
 type graphAPIInteractiveBody struct {
-	Type   string                    `json:"type"` // "button"
-	Body   graphAPITextBody          `json:"body"`
-	Action graphAPIInteractiveAction `json:"action"`
+	Type   string                      `json:"type"` // "button"
+	Body   graphAPIInteractiveBodyText `json:"body"`
+	Action graphAPIInteractiveAction   `json:"action"`
+}
+
+// graphAPIInteractiveBodyText is the body of an interactive message. Unlike a
+// plain text message (which uses "body"), the interactive body uses "text".
+type graphAPIInteractiveBodyText struct {
+	Text string `json:"text"`
 }
 
 type graphAPIInteractiveAction struct {
@@ -317,7 +323,7 @@ func (wa *WhatsAppAdapter) SendMessage(ctx context.Context, msg OutgoingMessage)
 			Type:             "interactive",
 			Interactive: graphAPIInteractiveBody{
 				Type:   "button",
-				Body:   graphAPITextBody{Body: msg.Text},
+				Body:   graphAPIInteractiveBodyText{Text: msg.Text},
 				Action: graphAPIInteractiveAction{Buttons: buttons},
 			},
 		}

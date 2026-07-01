@@ -11,8 +11,10 @@ package core
 
 const (
 	// Generic errors (sent via sendError, which prefixes "❌ ").
-	msgErrSomethingWentWrong = "Desculpe, algo deu errado. Tente novamente."
-	msgErrGeneric            = "Desculpe, encontrei um erro. Tente novamente."
+	// Shown when the bot hits an unexpected snag (a crash or a failed send) so
+	// the user knows it's a temporary hiccup on our side, not something they did.
+	msgErrTryAgainLater = "Estamos com uma instabilidade momentânea por aqui. 🛠️\n\nJá estou verificando — tente novamente em alguns minutos."
+	msgErrGeneric       = "Desculpe, encontrei um erro. Tente novamente."
 	msgErrDidntUnderstand    = "Desculpe, não entendi. Diga \"ajuda\" para ver o que posso fazer."
 	msgErrLookUpBooks        = "Falha ao buscar os livros"
 	msgErrListBooks          = "Falha ao listar os livros"

@@ -195,7 +195,9 @@ func TestWhatsAppAdapter_SendMessage_WithButtons(t *testing.T) {
 	assert.Equal(t, "button", interactive["type"])
 	bodyMap, ok := interactive["body"].(map[string]interface{})
 	require.True(t, ok)
-	assert.Equal(t, "📚 Livros", bodyMap["body"])
+	// WhatsApp requires the interactive body under "text" (not "body").
+	assert.Equal(t, "📚 Livros", bodyMap["text"])
+	assert.NotContains(t, bodyMap, "body")
 
 	action, ok := interactive["action"].(map[string]interface{})
 	require.True(t, ok)
