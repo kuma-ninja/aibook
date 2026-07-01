@@ -43,6 +43,7 @@ type MockMessagingClient struct {
 	Platform         adapters.Platform
 	ConnectErr       error
 	SendErr          error
+	FailButtons      bool // when true, sends carrying Buttons fail (simulates interactive-API rejection)
 	OnMessageHandler func(adapters.IncomingMessage)
 }
 
@@ -51,6 +52,9 @@ func (m *MockMessagingClient) SendMessage(_ context.Context, msg adapters.Outgoi
 	defer m.mu.Unlock()
 	if m.SendErr != nil {
 		return m.SendErr
+	}
+	if m.FailButtons && len(msg.Buttons) > 0 {
+		return fmt.Errorf("mock: interactive send rejected")
 	}
 	m.SentMessages = append(m.SentMessages, msg)
 	return nil

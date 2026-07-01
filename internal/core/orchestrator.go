@@ -96,7 +96,7 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("🔥 PANIC in handleMessage: %v\n%s", r, debug.Stack())
-			b.sendError(ctx, msg.ChatID, msgErrSomethingWentWrong)
+			b.sendMessage(ctx, msg.ChatID, msgErrTryAgainLater)
 		}
 	}()
 
@@ -359,6 +359,10 @@ func (b *BotOrchestrator) sendMessage(ctx context.Context, chatID, text string) 
 // fits within WhatsApp's interactive body limit it goes as a single message;
 // otherwise the list is sent as plain text and the buttons follow in a short
 // second message bodied with navPrompt.
+//
+// Buttons are a progressive enhancement: if the interactive send fails (e.g. an
+// API rejection), we degrade to plain text so the user still gets the content
+// instead of silence. If even that fails, we surface a maintenance notice.
 func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, text, navPrompt string, buttons []adapters.ReplyButton) {
 	if len(buttons) == 0 {
 		b.sendMessage(ctx, chatID, text)
@@ -368,7 +372,12 @@ func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, te
 	if len(text) <= maxWhatsAppInteractiveBody {
 		msg := adapters.OutgoingMessage{ChatID: chatID, Text: text, Buttons: buttons}
 		if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
-			log.Printf("❌ Failed to send message with buttons: %v", err)
+			log.Printf("❌ Failed to send message with buttons, retrying as plain text: %v", err)
+			// Degrade: deliver the list without buttons.
+			if err := b.messagingClient.SendMessage(ctx, adapters.OutgoingMessage{ChatID: chatID, Text: text}); err != nil {
+				log.Printf("❌ Plain-text fallback also failed: %v", err)
+				b.sendMessage(ctx, chatID, msgErrTryAgainLater)
+			}
 		}
 		return
 	}
@@ -377,6 +386,7 @@ func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, te
 	b.sendMessage(ctx, chatID, text)
 	msg := adapters.OutgoingMessage{ChatID: chatID, Text: navPrompt, Buttons: buttons}
 	if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
+		// The list (content) already went out; the buttons are non-essential.
 		log.Printf("❌ Failed to send navigation buttons: %v", err)
 	}
 }
