@@ -318,6 +318,8 @@ func intArg(args map[string]any, key string) int {
 // so they bypass the intent router entirely.
 func (b *BotOrchestrator) handleAction(ctx context.Context, user *repository.User, chatID, action string) {
 	switch {
+	case action == actionNext:
+		b.cmdNextChunk(ctx, user, chatID)
 	case action == actionCategories:
 		b.cmdListCategories(ctx, user, chatID)
 	case strings.HasPrefix(action, actionBooksPrefix):

@@ -109,6 +109,9 @@ Ou simplesmente me pergunte algo sobre o que você já leu!`
 	msgNoBooksInCategoryF            = "📚 Nenhum livro encontrado na categoria \"%s\".\n\nDiga \"listar livros\" para ver todos."
 	msgPageFooterF                   = "📄 Página %d/%d (%d livros)\nUse os botões abaixo para navegar, ou diga \"buscar <título>\" para procurar."
 
+	// Reading-flow button: continue to the next chunk without typing.
+	msgBtnNextChunk = "▶️ Próximo"
+
 	// Book-list navigation buttons (WhatsApp interactive; ignored elsewhere).
 	msgBtnPrev       = "◀ Anterior"
 	msgBtnNext       = "Próxima ▶"

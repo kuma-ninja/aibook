@@ -8,8 +8,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kuma-ninja/aibook/internal/adapters"
 	"github.com/kuma-ninja/aibook/internal/repository"
 )
+
+// sendWithNextButton sends a prompt with a "▶️ Próximo" button so the reader can
+// continue to the next chunk with a tap instead of typing. On platforms without
+// interactive buttons the button is dropped and only the text is sent.
+func (b *BotOrchestrator) sendWithNextButton(ctx context.Context, chatID, text string) {
+	b.sendMessageWithButtons(ctx, chatID, text, text, []adapters.ReplyButton{
+		{ID: actionNext, Title: msgBtnNextChunk},
+	})
+}
 
 func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.User, chatID string, book *repository.Book) {
 	bookID := book.ID
@@ -49,7 +59,7 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 				response += fmt.Sprintf(msgAutoPausedSuffixF, pausedCount)
 			}
 
-			b.sendMessage(ctx, chatID, response)
+			b.sendWithNextButton(ctx, chatID, response)
 			return
 		} else {
 			// Already active
@@ -86,7 +96,7 @@ func (b *BotOrchestrator) cmdStartReading(ctx context.Context, user *repository.
 		response += fmt.Sprintf(msgAutoPausedSuffixF, pausedCount)
 	}
 
-	b.sendMessage(ctx, chatID, response)
+	b.sendWithNextButton(ctx, chatID, response)
 }
 
 func (b *BotOrchestrator) cmdNextChunk(ctx context.Context, user *repository.User, chatID string) {
@@ -230,7 +240,7 @@ func (b *BotOrchestrator) sendChunkProgress(ctx context.Context, userID, bookID,
 			userProgress.CurrentChunk,
 			book.TotalChunks,
 			percentage)
-		b.sendMessage(ctx, chatID, progress)
+		b.sendWithNextButton(ctx, chatID, progress)
 	}
 }
 
@@ -308,7 +318,7 @@ func (b *BotOrchestrator) cmdResumeReading(ctx context.Context, user *repository
 		if book.TotalChunks > 0 {
 			percentage = progress.CurrentChunk * 100 / book.TotalChunks
 		}
-		b.sendMessage(ctx, chatID, fmt.Sprintf(msgResumedF,
+		b.sendWithNextButton(ctx, chatID, fmt.Sprintf(msgResumedF,
 			book.Title, progress.CurrentChunk, book.TotalChunks, percentage))
 		return
 	}
