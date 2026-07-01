@@ -167,6 +167,60 @@ func TestWhatsAppAdapter_SendMessage_Success(t *testing.T) {
 	assert.Equal(t, "Hello from bot!", textMap["body"])
 }
 
+func TestWhatsAppAdapter_SendMessage_WithButtons(t *testing.T) {
+	var receivedBody map[string]interface{}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &receivedBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"messaging_product":"whatsapp","messages":[{"id":"wamid.xxx"}]}`))
+	}))
+	defer server.Close()
+
+	adapter := createTestWhatsAppAdapter(t, server.URL)
+	err := adapter.SendMessage(context.Background(), OutgoingMessage{
+		ChatID: "15559876543",
+		Text:   "📚 Livros",
+		Buttons: []ReplyButton{
+			{ID: "books::2", Title: "Próxima ▶"},
+			{ID: "categories", Title: "a-very-long-label-that-exceeds-twenty-chars"},
+		},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, "interactive", receivedBody["type"])
+	interactive, ok := receivedBody["interactive"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "button", interactive["type"])
+	bodyMap, ok := interactive["body"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "📚 Livros", bodyMap["body"])
+
+	action, ok := interactive["action"].(map[string]interface{})
+	require.True(t, ok)
+	buttons, ok := action["buttons"].([]interface{})
+	require.True(t, ok)
+	require.Len(t, buttons, 2)
+
+	first, ok := buttons[0].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "reply", first["type"])
+	firstReply, ok := first["reply"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "books::2", firstReply["id"])
+	assert.Equal(t, "Próxima ▶", firstReply["title"])
+
+	// Long titles are truncated to WhatsApp's 20-rune limit.
+	second, ok := buttons[1].(map[string]interface{})
+	require.True(t, ok)
+	secondReply, ok := second["reply"].(map[string]interface{})
+	require.True(t, ok)
+	secondTitle, ok := secondReply["title"].(string)
+	require.True(t, ok)
+	assert.Equal(t, whatsAppButtonTitleLimit, len([]rune(secondTitle)))
+}
+
 func TestWhatsAppAdapter_SendMessage_APIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -342,6 +396,61 @@ func TestWhatsAppAdapter_ProcessWebhook_TextMessage(t *testing.T) {
 	assert.Equal(t, PlatformWhatsApp, received.Platform)
 	assert.True(t, received.IsCommand)
 	assert.Equal(t, time.Unix(1700000000, 0), received.Timestamp)
+}
+
+func TestWhatsAppAdapter_ProcessWebhook_InteractiveButtonReply(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	adapter, _ := NewWhatsAppAdapter("token", "phone-id", "verify-token", "test-secret")
+	adapter.apiBaseURL = server.URL
+
+	var received IncomingMessage
+	adapter.OnMessage(func(msg IncomingMessage) {
+		received = msg
+	})
+
+	payload := map[string]interface{}{
+		"object": "whatsapp_business_account",
+		"entry": []map[string]interface{}{
+			{
+				"id": "WABA_ID",
+				"changes": []map[string]interface{}{
+					{
+						"field": "messages",
+						"value": map[string]interface{}{
+							"messaging_product": "whatsapp",
+							"messages": []map[string]interface{}{
+								{
+									"from":      "15559876543",
+									"id":        "wamid.int123",
+									"timestamp": "1700000000",
+									"type":      "interactive",
+									"interactive": map[string]interface{}{
+										"type": "button_reply",
+										"button_reply": map[string]interface{}{
+											"id":    "books::2",
+											"title": "Próxima ▶",
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, _ := json.Marshal(payload)
+	adapter.ProcessWebhook(body)
+
+	assert.Equal(t, "15559876543", received.ChatID)
+	assert.Equal(t, "books::2", received.Action)
+	assert.Empty(t, received.Text)
+	assert.Equal(t, PlatformWhatsApp, received.Platform)
 }
 
 func TestWhatsAppAdapter_ProcessWebhook_NonTextIgnored(t *testing.T) {

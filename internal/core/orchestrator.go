@@ -117,6 +117,13 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 		return
 	}
 
+	// Interactive button taps carry a deterministic action ID; handle them
+	// directly instead of sending the (empty) text through the intent router.
+	if msg.Action != "" {
+		b.handleAction(ctx, user, msg.ChatID, msg.Action)
+		return
+	}
+
 	if strings.TrimSpace(msg.Text) == "" {
 		return
 	}
@@ -306,6 +313,36 @@ func intArg(args map[string]any, key string) int {
 	}
 }
 
+// handleAction dispatches an interactive button tap by its action ID.
+// IDs are minted in cmdListBooksPaginated (nav buttons) and are deterministic,
+// so they bypass the intent router entirely.
+func (b *BotOrchestrator) handleAction(ctx context.Context, user *repository.User, chatID, action string) {
+	switch {
+	case action == actionCategories:
+		b.cmdListCategories(ctx, user, chatID)
+	case strings.HasPrefix(action, actionBooksPrefix):
+		// Format: "books:<category>:<page>" (category may be empty).
+		rest := strings.TrimPrefix(action, actionBooksPrefix)
+		category, pageStr, ok := strings.Cut(rest, ":")
+		if !ok {
+			log.Printf("⚠️ Malformed books action %q", action)
+			return
+		}
+		page := 1
+		if _, err := fmt.Sscanf(pageStr, "%d", &page); err != nil || page < 1 {
+			page = 1
+		}
+		b.cmdListBooksPaginated(ctx, user, chatID, category, page)
+	default:
+		log.Printf("⚠️ Unknown interactive action %q", action)
+	}
+}
+
+// maxWhatsAppInteractiveBody is WhatsApp's body-length cap for interactive
+// (button) messages. Above this we split into a plain text list + a short
+// buttons-only follow-up. On platforms without buttons the full text is sent.
+const maxWhatsAppInteractiveBody = 1024
+
 // sendMessage sends a message to a chat
 func (b *BotOrchestrator) sendMessage(ctx context.Context, chatID, text string) {
 	msg := adapters.OutgoingMessage{
@@ -315,6 +352,32 @@ func (b *BotOrchestrator) sendMessage(ctx context.Context, chatID, text string) 
 
 	if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
 		log.Printf("❌ Failed to send message: %v", err)
+	}
+}
+
+// sendMessageWithButtons sends text plus interactive reply buttons. If the text
+// fits within WhatsApp's interactive body limit it goes as a single message;
+// otherwise the list is sent as plain text and the buttons follow in a short
+// second message bodied with navPrompt.
+func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, text, navPrompt string, buttons []adapters.ReplyButton) {
+	if len(buttons) == 0 {
+		b.sendMessage(ctx, chatID, text)
+		return
+	}
+
+	if len(text) <= maxWhatsAppInteractiveBody {
+		msg := adapters.OutgoingMessage{ChatID: chatID, Text: text, Buttons: buttons}
+		if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
+			log.Printf("❌ Failed to send message with buttons: %v", err)
+		}
+		return
+	}
+
+	// Too long for an interactive body: send the list, then the buttons.
+	b.sendMessage(ctx, chatID, text)
+	msg := adapters.OutgoingMessage{ChatID: chatID, Text: navPrompt, Buttons: buttons}
+	if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
+		log.Printf("❌ Failed to send navigation buttons: %v", err)
 	}
 }
 

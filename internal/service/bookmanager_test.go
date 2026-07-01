@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -112,6 +113,24 @@ func (m *mockBookRepoForBM) SearchVisibleToUser(_ context.Context, userID, query
 		}
 	}
 	return results, nil
+}
+
+func (m *mockBookRepoForBM) ListCategoriesVisibleToUser(_ context.Context, userID string) ([]string, error) {
+	all, _ := m.ListVisibleToUser(context.Background(), userID)
+	seen := make(map[string]struct{})
+	var categories []string
+	for _, b := range all {
+		if b.Category == "" {
+			continue
+		}
+		if _, ok := seen[b.Category]; ok {
+			continue
+		}
+		seen[b.Category] = struct{}{}
+		categories = append(categories, b.Category)
+	}
+	sort.Strings(categories)
+	return categories, nil
 }
 
 type mockChunkRepoForBM struct {

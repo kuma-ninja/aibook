@@ -312,3 +312,36 @@ func (r *PostgresBookRepository) SearchVisibleToUser(ctx context.Context, userID
 
 	return r.queryBooks(ctx, sqlQuery, args...)
 }
+
+// ListCategoriesVisibleToUser returns the distinct, non-empty categories across
+// books visible to the user (public + their own), sorted alphabetically.
+func (r *PostgresBookRepository) ListCategoriesVisibleToUser(ctx context.Context, userID string) ([]string, error) {
+	const query = `
+		SELECT DISTINCT category
+		FROM books
+		WHERE category IS NOT NULL AND category <> ''
+		  AND (owner_user_id IS NULL OR owner_user_id = $1)
+		ORDER BY category ASC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list categories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	categories := []string{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, fmt.Errorf("failed to scan category: %w", err)
+		}
+		categories = append(categories, c)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating categories: %w", err)
+	}
+
+	return categories, nil
+}

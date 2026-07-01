@@ -103,10 +103,21 @@ Ou simplesmente me pergunte algo sobre o que você já leu!`
 	msgAvailableBooksHeaderCategoryF = "📚 **Livros — %s:**\n\n"
 	msgBookItemF                     = "%d. **%s**%s por %s\n"
 	msgBookCategoryF                 = "   Categoria: %s\n"
-	msgBookChunksF                   = "   Trechos: %d\n\n"
 	msgAvailableBooksFooter          = "Diga \"começar <título do livro>\" para começar a ler. 🔒 marca seus envios privados."
 	msgNoBooksInCategoryF            = "📚 Nenhum livro encontrado na categoria \"%s\".\n\nDiga \"listar livros\" para ver todos."
-	msgPageFooterF                   = "\n📄 Página %d/%d (%d livros)\nDiga \"página <número>\" ou \"listar <categoria>\" para filtrar.\nDiga \"buscar <título>\" para procurar."
+	msgPageFooterF                   = "📄 Página %d/%d (%d livros)\nUse os botões abaixo para navegar, ou diga \"buscar <título>\" para procurar."
+
+	// Book-list navigation buttons (WhatsApp interactive; ignored elsewhere).
+	msgBtnPrev       = "◀ Anterior"
+	msgBtnNext       = "Próxima ▶"
+	msgBtnCategories = "📂 Categorias"
+	msgNavPromptF    = "📄 Página %d/%d"
+
+	// Categories listing.
+	msgCategoriesHeader = "📂 **Categorias disponíveis:**\n\n"
+	msgCategoryItemF    = "• %s\n"
+	msgCategoriesFooter = "\nDiga \"listar <categoria>\" para ver os livros de uma categoria."
+	msgNoCategories     = "📂 Ainda não há categorias definidas.\n\nDiga \"listar livros\" para ver tudo."
 	msgSearchResultsHeaderF          = "🔍 **Resultados para \"%s\"** (%d encontrados):\n\n"
 	msgSearchEmpty                   = "🔍 Diga \"buscar <título ou autor>\" para procurar um livro."
 	msgSearchFooter                  = "\nDiga \"começar <título>\" para iniciar a leitura."

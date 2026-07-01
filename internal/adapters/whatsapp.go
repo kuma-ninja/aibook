@@ -120,6 +120,36 @@ type graphAPITextBody struct {
 	Body string `json:"body"`
 }
 
+// graphAPIInteractiveRequest is the Graph API payload for an interactive
+// message with reply buttons.
+type graphAPIInteractiveRequest struct {
+	MessagingProduct string                  `json:"messaging_product"`
+	RecipientType    string                  `json:"recipient_type"`
+	To               string                  `json:"to"`
+	Type             string                  `json:"type"` // always "interactive"
+	Interactive      graphAPIInteractiveBody `json:"interactive"`
+}
+
+type graphAPIInteractiveBody struct {
+	Type   string                    `json:"type"` // "button"
+	Body   graphAPITextBody          `json:"body"`
+	Action graphAPIInteractiveAction `json:"action"`
+}
+
+type graphAPIInteractiveAction struct {
+	Buttons []graphAPIReplyButton `json:"buttons"`
+}
+
+type graphAPIReplyButton struct {
+	Type  string                   `json:"type"` // "reply"
+	Reply graphAPIReplyButtonReply `json:"reply"`
+}
+
+type graphAPIReplyButtonReply struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 // graphAPIReadRequest is the Graph API payload for marking a message as read
 type graphAPIReadRequest struct {
 	MessagingProduct string `json:"messaging_product"`
@@ -260,19 +290,60 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 	}, tmpPath, nil
 }
 
-// SendMessage sends a text message to a WhatsApp user via the Graph API (MSG-01, D-03)
+// whatsAppButtonTitleLimit is WhatsApp's max length for a reply button label.
+const whatsAppButtonTitleLimit = 20
+
+// SendMessage sends a message to a WhatsApp user via the Graph API (MSG-01, D-03).
+// When msg.Buttons is non-empty it sends an interactive reply-button message;
+// otherwise a plain text message. Callers must keep the body within WhatsApp's
+// ~1024-char interactive limit when attaching buttons.
 func (wa *WhatsAppAdapter) SendMessage(ctx context.Context, msg OutgoingMessage) error {
-	payload := graphAPITextRequest{
-		MessagingProduct: "whatsapp",
-		RecipientType:    "individual",
-		To:               msg.ChatID,
-		Type:             "text",
-		Text:             graphAPITextBody{Body: msg.Text},
+	var payload interface{}
+	if len(msg.Buttons) > 0 {
+		buttons := make([]graphAPIReplyButton, 0, len(msg.Buttons))
+		for _, b := range msg.Buttons {
+			buttons = append(buttons, graphAPIReplyButton{
+				Type: "reply",
+				Reply: graphAPIReplyButtonReply{
+					ID:    b.ID,
+					Title: truncateRunes(b.Title, whatsAppButtonTitleLimit),
+				},
+			})
+		}
+		payload = graphAPIInteractiveRequest{
+			MessagingProduct: "whatsapp",
+			RecipientType:    "individual",
+			To:               msg.ChatID,
+			Type:             "interactive",
+			Interactive: graphAPIInteractiveBody{
+				Type:   "button",
+				Body:   graphAPITextBody{Body: msg.Text},
+				Action: graphAPIInteractiveAction{Buttons: buttons},
+			},
+		}
+	} else {
+		payload = graphAPITextRequest{
+			MessagingProduct: "whatsapp",
+			RecipientType:    "individual",
+			To:               msg.ChatID,
+			Type:             "text",
+			Text:             graphAPITextBody{Body: msg.Text},
+		}
 	}
 	if err := wa.sendGraphAPI(ctx, payload); err != nil {
 		return fmt.Errorf("failed to send whatsapp message: %w", err)
 	}
 	return nil
+}
+
+// truncateRunes shortens s to at most n runes (not bytes), so multibyte labels
+// like "📂 Categorias" are cut on rune boundaries.
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 // SendTyping is a no-op stub in Phase 10 (per D-08)
@@ -319,6 +390,17 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 							MimeType string `json:"mime_type"`
 							Sha256   string `json:"sha256"`
 						} `json:"document"`
+						Interactive struct {
+							Type        string `json:"type"` // "button_reply" or "list_reply"
+							ButtonReply struct {
+								ID    string `json:"id"`
+								Title string `json:"title"`
+							} `json:"button_reply"`
+							ListReply struct {
+								ID    string `json:"id"`
+								Title string `json:"title"`
+							} `json:"list_reply"`
+						} `json:"interactive"`
 					} `json:"messages"`
 				} `json:"value"`
 				Field string `json:"field"`
@@ -365,6 +447,57 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 						handler(incomingMsg)
 
 						// Fire-and-forget read receipt (MSG-03, D-09, D-10, D-11)
+						go func(msgID string) {
+							readPayload := graphAPIReadRequest{
+								MessagingProduct: "whatsapp",
+								Status:           "read",
+								MessageID:        msgID,
+							}
+							if err := wa.sendGraphAPI(wa.getContext(), readPayload); err != nil {
+								log.Printf("⚠️  Failed to mark message %s as read: %v", msgID, err)
+							}
+						}(msg.ID)
+					}
+					continue
+				}
+
+				if msg.Type == "interactive" {
+					// Resolve the tapped element's ID (reply buttons or list rows).
+					actionID := msg.Interactive.ButtonReply.ID
+					if actionID == "" {
+						actionID = msg.Interactive.ListReply.ID
+					}
+					if actionID == "" {
+						continue
+					}
+
+					// Dedup check (same seenMessages pattern as text)
+					if _, loaded := wa.seenMessages.LoadOrStore(msg.ID, dedupEntry{seen: time.Now()}); loaded {
+						log.Printf("🔇 Duplicate WhatsApp message %s dropped", msg.ID)
+						continue
+					}
+
+					timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)
+
+					incomingMsg := IncomingMessage{
+						ChatID:    msg.From,
+						UserID:    msg.From,
+						Username:  "",
+						Text:      "",
+						Timestamp: time.Unix(timestamp, 0),
+						Platform:  PlatformWhatsApp,
+						IsCommand: false,
+						Action:    actionID,
+					}
+
+					wa.mu.RLock()
+					handler := wa.handler
+					wa.mu.RUnlock()
+
+					if handler != nil {
+						handler(incomingMsg)
+
+						// Fire-and-forget read receipt (same as text)
 						go func(msgID string) {
 							readPayload := graphAPIReadRequest{
 								MessagingProduct: "whatsapp",
