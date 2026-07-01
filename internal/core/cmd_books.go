@@ -31,6 +31,7 @@ const booksPageSize = 10
 const (
 	actionBooksPrefix = "books:"
 	actionCategories  = "categories"
+	actionNext        = "next" // tapped after a chunk to continue reading
 )
 
 func (b *BotOrchestrator) cmdListBooksPaginated(ctx context.Context, user *repository.User, chatID, category string, page int) {

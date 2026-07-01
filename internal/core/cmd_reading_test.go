@@ -137,6 +137,22 @@ func TestCmdNextChunk_SingleChunk(t *testing.T) {
 	require.NotEmpty(t, mc.SentMessages)
 	allText := joinMessages(mc.SentMessages)
 	assert.Contains(t, allText, "Content")
+
+	// The progress message offers a "▶️ Próximo" button so the reader can
+	// continue by tapping instead of typing.
+	assert.True(t, hasNextButton(mc.SentMessages), "expected a Próximo button on the progress message")
+}
+
+// hasNextButton reports whether any sent message carries the next-chunk button.
+func hasNextButton(msgs []adapters.OutgoingMessage) bool {
+	for _, m := range msgs {
+		for _, btn := range m.Buttons {
+			if btn.ID == actionNext {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestCmdNextChunk_MultiSpeed(t *testing.T) {

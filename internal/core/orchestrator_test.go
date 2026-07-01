@@ -96,6 +96,7 @@ func TestHandleAction(t *testing.T) {
 		{"categories", actionCategories, "Categorias disponíveis"},
 		{"books page nav", "books::2", "Livros Disponíveis"},
 		{"books category+page", "books:romance:1", "Livros — romance"},
+		{"next chunk with no active reading", actionNext, "não está lendo"},
 		{"unknown action is a no-op", "bogus", ""},
 	}
 
