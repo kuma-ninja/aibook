@@ -100,7 +100,11 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 		}
 	}()
 
-	log.Printf("📨 Received message from %s (%s): %s", msg.Username, msg.UserID, msg.Text)
+	if msg.Action != "" {
+		log.Printf("🔘 Button tap from %s (%s): action=%q (no agent call)", msg.Username, msg.UserID, msg.Action)
+	} else {
+		log.Printf("📨 Received message from %s (%s): %s", msg.Username, msg.UserID, msg.Text)
+	}
 
 	// Ensure user exists in database
 	user, err := b.getOrCreateUser(ctx, msg)
