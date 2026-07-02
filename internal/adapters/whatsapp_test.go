@@ -1037,13 +1037,22 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentMediaResolveFails(t *testing.T) 
 }
 
 func TestWhatsAppAdapter_ProcessWebhook_DocumentFileTooLarge(t *testing.T) {
+	var notifyBody string // captures the user-facing message the adapter sends back
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Return file_size exceeding 20 MB limit
+		if r.Method == http.MethodPost {
+			// The adapter's SendMessage notification to the user.
+			b, _ := io.ReadAll(r.Body)
+			notifyBody = string(b)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"messages":[{"id":"wamid.notify"}]}`))
+			return
+		}
+		// Media resolve: return file_size exceeding the 50 MB limit.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"url":       "https://cdn.example.com/huge.pdf",
 			"mime_type": "application/pdf",
-			"file_size": 21 * 1024 * 1024, // 21 MB — exceeds 20 MB limit
+			"file_size": 51 * 1024 * 1024, // 51 MB — exceeds 50 MB limit
 			"id":        "wamid.media-large",
 		})
 	}))
@@ -1089,6 +1098,9 @@ func TestWhatsAppAdapter_ProcessWebhook_DocumentFileTooLarge(t *testing.T) {
 	adapter.ProcessWebhook(body)
 
 	assert.False(t, handlerCalled, "handler should NOT be called for oversized files")
+	// The user must be told, not silently dropped.
+	assert.Contains(t, notifyBody, "grande demais")
+	assert.Contains(t, notifyBody, "50 MB")
 }
 
 func TestWhatsAppAdapter_ProcessWebhook_DocumentDeduplication(t *testing.T) {

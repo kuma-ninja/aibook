@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +17,19 @@ import (
 )
 
 const graphAPIBaseURL = "https://graph.facebook.com/v21.0"
+
+// whatsAppMaxFileSize caps PDF uploads accepted over WhatsApp. The WhatsApp
+// Cloud API allows documents up to 100 MB; we accept up to 50 MB.
+const whatsAppMaxFileSize int64 = 50 * 1024 * 1024
+
+// errMediaTooLarge is returned by downloadMedia when an upload exceeds
+// whatsAppMaxFileSize, so ProcessWebhook can tell the user instead of silently
+// skipping (checked via errors.Is).
+var errMediaTooLarge = errors.New("media exceeds size limit")
+
+// msgFileTooLargeF is the user-facing rejection for oversized PDF uploads.
+// Shared across adapters (Portuguese, %d = limit in MB).
+const msgFileTooLargeF = "📎 Esse PDF é grande demais. O limite é de %d MB — tente comprimir o arquivo e enviar novamente."
 
 // dedupEntry stores the timestamp when a message ID was first seen (for TTL cleanup)
 type dedupEntry struct {
@@ -206,7 +220,7 @@ func (wa *WhatsAppAdapter) sendGraphAPI(ctx context.Context, payload interface{}
 // Returns the populated FileUpload and the temp file path (caller must os.Remove after use).
 // Uses 2-step flow per D-01: resolve media ID (D-02) then download from CDN (D-03).
 func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename, mimeType string) (*FileUpload, string, error) {
-	const maxFileSize int64 = 20 * 1024 * 1024 // 20 MB - standardized across all platforms
+	const maxFileSize = whatsAppMaxFileSize
 
 	// Single 30s timeout for both steps (D-06)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -248,7 +262,7 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 
 	// Check file size BEFORE downloading (D-05)
 	if mediaInfo.FileSize > maxFileSize {
-		return nil, "", fmt.Errorf("file too large: %d bytes (max %d)", mediaInfo.FileSize, maxFileSize)
+		return nil, "", fmt.Errorf("file too large: %d bytes (max %d): %w", mediaInfo.FileSize, maxFileSize, errMediaTooLarge)
 	}
 
 	// Step 2: Download from CDN (D-03)
@@ -285,7 +299,7 @@ func (wa *WhatsAppAdapter) downloadMedia(ctx context.Context, mediaID, filename,
 	}
 	if n > maxFileSize {
 		_ = os.Remove(tmpPath)
-		return nil, "", fmt.Errorf("downloaded file exceeds %d byte limit", maxFileSize)
+		return nil, "", fmt.Errorf("downloaded file exceeds %d byte limit: %w", maxFileSize, errMediaTooLarge)
 	}
 
 	return &FileUpload{
@@ -546,7 +560,17 @@ func (wa *WhatsAppAdapter) ProcessWebhook(body []byte) {
 					fileUpload, tmpPath, err := wa.downloadMedia(wa.getContext(), msg.Document.ID, filename, msg.Document.MimeType)
 					if err != nil {
 						log.Printf("⚠️  Failed to download WhatsApp media %s: %v", msg.Document.ID, err)
-						continue // D-08: log error and skip
+						// Tell the user instead of silently dropping an oversized upload.
+						if errors.Is(err, errMediaTooLarge) {
+							limitMB := whatsAppMaxFileSize / (1024 * 1024)
+							if sendErr := wa.SendMessage(wa.getContext(), OutgoingMessage{
+								ChatID: msg.From,
+								Text:   fmt.Sprintf(msgFileTooLargeF, limitMB),
+							}); sendErr != nil {
+								log.Printf("⚠️  Failed to notify user of oversized file: %v", sendErr)
+							}
+						}
+						continue // D-08: other errors: log and skip
 					}
 
 					timestamp, _ := strconv.ParseInt(msg.Timestamp, 10, 64)

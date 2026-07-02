@@ -141,7 +141,8 @@ func (t *TelegramAdapter) handleTelegramMessage(m *tgbotapi.Message) {
 		log.Printf("PDF received: name=%q size=%d fileID=%s", m.Document.FileName, m.Document.FileSize, m.Document.FileID)
 
 		if m.Document.FileSize > maxFileSize {
-			if _, err := t.bot.Send(tgbotapi.NewMessage(m.Chat.ID, "File too large. Telegram limits bot downloads to 20MB. Please compress the PDF and try again.")); err != nil {
+			msg := fmt.Sprintf(msgFileTooLargeF, maxFileSize/(1024*1024))
+			if _, err := t.bot.Send(tgbotapi.NewMessage(m.Chat.ID, msg)); err != nil {
 				log.Printf("failed to send file-too-large message: %v", err)
 			}
 			return
