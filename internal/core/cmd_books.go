@@ -69,9 +69,6 @@ func (b *BotOrchestrator) cmdListBooksPaginated(ctx context.Context, user *repos
 			tag = " 🔒"
 		}
 		fmt.Fprintf(&response, msgBookItemF, startIdx+i+1, book.Title, tag, book.Author)
-		if book.Category != "" {
-			fmt.Fprintf(&response, msgBookCategoryF, book.Category)
-		}
 		response.WriteString("\n")
 	}
 
