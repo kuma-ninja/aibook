@@ -540,10 +540,3 @@ func (m *MockFeedbackRepo) Create(_ context.Context, fb *repository.Feedback) er
 	m.Feedback = append(m.Feedback, fb)
 	return nil
 }
-
-func (m *MockFeedbackRepo) List(_ context.Context, limit int) ([]*repository.Feedback, error) {
-	if limit > 0 && limit < len(m.Feedback) {
-		return m.Feedback[:limit], nil
-	}
-	return m.Feedback, nil
-}

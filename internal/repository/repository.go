@@ -176,9 +176,6 @@ type ChunkRepository interface {
 type FeedbackRepository interface {
 	// Create records a piece of user feedback
 	Create(ctx context.Context, fb *Feedback) error
-
-	// List returns feedback, most recent first, capped at limit
-	List(ctx context.Context, limit int) ([]*Feedback, error)
 }
 
 // MessageRepository handles sent message history

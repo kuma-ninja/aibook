@@ -2,19 +2,39 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func setupFeedbackTestDB(t *testing.T) (*PostgresFeedbackRepository, *PostgresUserRepository) {
+func setupFeedbackTestDB(t *testing.T) (*PostgresFeedbackRepository, *PostgresUserRepository, *sql.DB) {
 	db := setupTestDatabase(t)
-	return NewFeedbackRepository(db), NewUserRepository(db)
+	return NewFeedbackRepository(db), NewUserRepository(db), db
+}
+
+// readAllFeedback reads feedback rows directly. The repository intentionally
+// has no List method (unused by the app), so tests verify persistence with a
+// plain query.
+func readAllFeedback(t *testing.T, db *sql.DB) []*Feedback {
+	t.Helper()
+	rows, err := db.Query(`SELECT id, COALESCE(user_id, ''), platform, username, message, created_at FROM feedback ORDER BY created_at DESC`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+
+	var out []*Feedback
+	for rows.Next() {
+		fb := &Feedback{}
+		require.NoError(t, rows.Scan(&fb.ID, &fb.UserID, &fb.Platform, &fb.Username, &fb.Message, &fb.CreatedAt))
+		out = append(out, fb)
+	}
+	require.NoError(t, rows.Err())
+	return out
 }
 
 func TestFeedbackRepository_Create(t *testing.T) {
-	fbRepo, userRepo := setupFeedbackTestDB(t)
+	fbRepo, userRepo, _ := setupFeedbackTestDB(t)
 	ctx := context.Background()
 
 	user := &User{ChatID: "fb-chat", Platform: "telegram", Username: "FbUser"}
@@ -32,7 +52,7 @@ func TestFeedbackRepository_Create(t *testing.T) {
 }
 
 func TestFeedbackRepository_Create_NoUser(t *testing.T) {
-	fbRepo, _ := setupFeedbackTestDB(t)
+	fbRepo, _, db := setupFeedbackTestDB(t)
 	ctx := context.Background()
 
 	// Empty UserID must be stored as NULL (no FK violation).
@@ -43,54 +63,14 @@ func TestFeedbackRepository_Create_NoUser(t *testing.T) {
 	}
 	require.NoError(t, fbRepo.Create(ctx, fb))
 
-	got, err := fbRepo.List(ctx, 10)
-	require.NoError(t, err)
+	got := readAllFeedback(t, db)
 	require.Len(t, got, 1)
 	assert.Empty(t, got[0].UserID)
 	assert.Equal(t, "sugestão sem usuário", got[0].Message)
 }
 
-func TestFeedbackRepository_List_MostRecentFirst(t *testing.T) {
-	fbRepo, userRepo := setupFeedbackTestDB(t)
-	ctx := context.Background()
-
-	user := &User{ChatID: "fb-chat2", Platform: "discord", Username: "FbUser2"}
-	require.NoError(t, userRepo.Create(ctx, user))
-
-	for _, m := range []string{"first", "second", "third"} {
-		require.NoError(t, fbRepo.Create(ctx, &Feedback{
-			UserID: user.ID, Platform: "discord", Username: "FbUser2", Message: m,
-		}))
-	}
-
-	got, err := fbRepo.List(ctx, 10)
-	require.NoError(t, err)
-	require.Len(t, got, 3)
-	// created_at DESC — most recent insert first.
-	assert.Equal(t, "third", got[0].Message)
-	assert.Equal(t, "first", got[2].Message)
-}
-
-func TestFeedbackRepository_List_RespectsLimit(t *testing.T) {
-	fbRepo, userRepo := setupFeedbackTestDB(t)
-	ctx := context.Background()
-
-	user := &User{ChatID: "fb-chat3", Platform: "discord", Username: "FbUser3"}
-	require.NoError(t, userRepo.Create(ctx, user))
-
-	for i := 0; i < 5; i++ {
-		require.NoError(t, fbRepo.Create(ctx, &Feedback{
-			UserID: user.ID, Platform: "discord", Username: "FbUser3", Message: "m",
-		}))
-	}
-
-	got, err := fbRepo.List(ctx, 2)
-	require.NoError(t, err)
-	assert.Len(t, got, 2)
-}
-
 func TestFeedbackRepository_UserDeletion_SetsNull(t *testing.T) {
-	fbRepo, userRepo := setupFeedbackTestDB(t)
+	fbRepo, userRepo, db := setupFeedbackTestDB(t)
 	ctx := context.Background()
 
 	user := &User{ChatID: "fb-chat4", Platform: "discord", Username: "FbUser4"}
@@ -102,8 +82,7 @@ func TestFeedbackRepository_UserDeletion_SetsNull(t *testing.T) {
 	// Deleting the author must not delete the feedback (ON DELETE SET NULL).
 	require.NoError(t, userRepo.Delete(ctx, user.ID))
 
-	got, err := fbRepo.List(ctx, 10)
-	require.NoError(t, err)
+	got := readAllFeedback(t, db)
 	require.Len(t, got, 1)
 	assert.Empty(t, got[0].UserID)
 	assert.Equal(t, "keep me", got[0].Message)
