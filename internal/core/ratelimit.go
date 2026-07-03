@@ -28,18 +28,30 @@ type tokenBucket struct {
 	warned   bool // whether the "slow down" notice was already sent this streak
 }
 
-// NewRateLimiter builds a limiter allowing up to perMinute messages per key,
-// refilling continuously. The burst capacity equals perMinute. A background
-// janitor prunes idle buckets so memory can't grow without bound.
+// NewRateLimiter builds a limiter allowing a sustained rate of perMinute
+// messages per key, with a burst capacity of `burst` messages back-to-back.
+// A background janitor prunes idle buckets so memory can't grow without bound.
+//
+// Burst is decoupled from rate specifically for WhatsApp: Meta enforces its own
+// outbound "pair rate limit" (#131056) that trips after only a handful of
+// replies to the same user within a few seconds. Keeping `burst` small (below
+// that threshold) makes OUR limiter engage first — so we can deliver a single
+// "slow down" notice while we still have outbound budget, then go quiet, instead
+// of machine-gunning replies that Meta rejects (and paying for the AI call on
+// each one).
 //
 // perMinute <= 0 returns nil, meaning "disabled" — callers must nil-check.
-func NewRateLimiter(perMinute int) *RateLimiter {
+// burst <= 0 falls back to perMinute (the old coupled behavior).
+func NewRateLimiter(perMinute, burst int) *RateLimiter {
 	if perMinute <= 0 {
 		return nil
 	}
+	if burst <= 0 {
+		burst = perMinute
+	}
 	rl := &RateLimiter{
 		buckets:  make(map[string]*tokenBucket),
-		capacity: float64(perMinute),
+		capacity: float64(burst),
 		refill:   float64(perMinute) / 60.0,
 		idleTTL:  10 * time.Minute,
 		now:      time.Now,

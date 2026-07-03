@@ -372,6 +372,25 @@ func (b *BotOrchestrator) handleAction(ctx context.Context, user *repository.Use
 // buttons-only follow-up. On platforms without buttons the full text is sent.
 const maxWhatsAppInteractiveBody = 1024
 
+// isTransientSendRateLimit reports whether err is WhatsApp's outbound "pair
+// rate limit" (#131056) — Meta throttling how fast we send to a single user.
+// It's transient and expected under bursts, so callers log it softly instead of
+// dumping the full Graph API error (with JSON) on every dropped reply.
+func isTransientSendRateLimit(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "(#131056)")
+}
+
+// logSendFailure logs an outbound send failure, collapsing the noisy (and
+// expected) WhatsApp pair-rate-limit error into a single concise line so real
+// send errors stay visible.
+func logSendFailure(what string, err error) {
+	if isTransientSendRateLimit(err) {
+		log.Printf("⏳ WhatsApp pair rate limit (#131056) — %s dropped (transient, expected under bursts)", what)
+		return
+	}
+	log.Printf("❌ Failed to send %s: %v", what, err)
+}
+
 // sendMessage sends a message to a chat
 func (b *BotOrchestrator) sendMessage(ctx context.Context, chatID, text string) {
 	msg := adapters.OutgoingMessage{
@@ -380,7 +399,7 @@ func (b *BotOrchestrator) sendMessage(ctx context.Context, chatID, text string) 
 	}
 
 	if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
-		log.Printf("❌ Failed to send message: %v", err)
+		logSendFailure("message", err)
 	}
 }
 
@@ -401,10 +420,10 @@ func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, te
 	if len(text) <= maxWhatsAppInteractiveBody {
 		msg := adapters.OutgoingMessage{ChatID: chatID, Text: text, Buttons: buttons}
 		if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
-			log.Printf("❌ Failed to send message with buttons, retrying as plain text: %v", err)
+			logSendFailure("message with buttons (retrying as plain text)", err)
 			// Degrade: deliver the list without buttons.
 			if err := b.messagingClient.SendMessage(ctx, adapters.OutgoingMessage{ChatID: chatID, Text: text}); err != nil {
-				log.Printf("❌ Plain-text fallback also failed: %v", err)
+				logSendFailure("plain-text fallback", err)
 				b.sendMessage(ctx, chatID, msgErrTryAgainLater)
 			}
 		}
@@ -416,7 +435,7 @@ func (b *BotOrchestrator) sendMessageWithButtons(ctx context.Context, chatID, te
 	msg := adapters.OutgoingMessage{ChatID: chatID, Text: navPrompt, Buttons: buttons}
 	if err := b.messagingClient.SendMessage(ctx, msg); err != nil {
 		// The list (content) already went out; the buttons are non-essential.
-		log.Printf("❌ Failed to send navigation buttons: %v", err)
+		logSendFailure("navigation buttons", err)
 	}
 }
 
