@@ -6,75 +6,97 @@ import (
 )
 
 // newTestLimiter builds a limiter with a controllable clock and no janitor
-// goroutine, so tests are deterministic. capacity = burst, refill = perMinute/60.
-func newTestLimiter(perMinute, burst int, now *time.Time) *RateLimiter {
+// goroutine, so tests are deterministic.
+func newTestLimiter(perMinute int, now *time.Time) *RateLimiter {
 	return &RateLimiter{
-		buckets:  make(map[string]*tokenBucket),
-		capacity: float64(burst),
-		refill:   float64(perMinute) / 60.0,
-		idleTTL:  10 * time.Minute,
-		now:      func() time.Time { return *now },
+		windows:    make(map[string]*window),
+		limit:      perMinute,
+		windowSize: time.Minute,
+		idleTTL:    10 * time.Minute,
+		now:        func() time.Time { return *now },
 	}
 }
 
-func TestRateLimiter_AllowsUpToCapacityThenBlocks(t *testing.T) {
+func TestRateLimiter_AllowsUpToLimitThenBlocks(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(5, 5, &now)
+	rl := newTestLimiter(5, &now)
 
-	// First 5 messages (the burst capacity) are allowed.
+	// First 5 messages in the window are allowed.
 	for i := 0; i < 5; i++ {
-		allowed, _ := rl.Allow("k")
-		if !allowed {
+		if allowed, _ := rl.Allow("k"); !allowed {
 			t.Fatalf("message %d should be allowed", i+1)
 		}
 	}
 
-	// 6th is blocked, and it's the first block → warn once.
+	// 6th exceeds the limit → blocked, warns once.
 	allowed, firstBlock := rl.Allow("k")
 	if allowed {
 		t.Fatal("6th message should be blocked")
 	}
 	if !firstBlock {
-		t.Fatal("first block should signal firstBlock=true")
+		t.Fatal("hitting the limit should signal firstBlock=true")
 	}
 
-	// 7th is still blocked but no longer the first → no repeat warning.
+	// 7th still blocked, no repeat warning.
 	allowed, firstBlock = rl.Allow("k")
 	if allowed || firstBlock {
 		t.Fatalf("subsequent block should be allowed=false firstBlock=false, got %v/%v", allowed, firstBlock)
 	}
 }
 
-func TestRateLimiter_RefillsOverTime(t *testing.T) {
+func TestRateLimiter_WindowResetsAfterAMinute(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(60, 60, &now) // 1 token/sec
+	rl := newTestLimiter(3, &now)
 
-	// Drain the bucket.
-	for i := 0; i < 60; i++ {
+	// Use up the allowance and trip the block.
+	for i := 0; i < 3; i++ {
+		rl.Allow("k")
+	}
+	if _, firstBlock := rl.Allow("k"); !firstBlock {
+		t.Fatal("hitting the limit should warn once")
+	}
+
+	// Still inside the same minute: blocked silently, nothing leaks through.
+	now = now.Add(59 * time.Second)
+	if allowed, firstBlock := rl.Allow("k"); allowed || firstBlock {
+		t.Fatalf("inside the window must stay silently blocked, got allowed=%v firstBlock=%v", allowed, firstBlock)
+	}
+
+	// After the minute elapses: full allowance resets.
+	now = now.Add(2 * time.Second) // 61s past window start
+	for i := 0; i < 3; i++ {
 		if allowed, _ := rl.Allow("k"); !allowed {
-			t.Fatalf("drain message %d should be allowed", i+1)
+			t.Fatalf("post-reset message %d should be allowed", i+1)
 		}
 	}
-	if allowed, _ := rl.Allow("k"); allowed {
-		t.Fatal("bucket should be empty")
+	// Exhausting the fresh window warns again.
+	if _, firstBlock := rl.Allow("k"); !firstBlock {
+		t.Fatal("a fresh window should warn again")
+	}
+}
+
+func TestRateLimiter_NoLeakWithinWindow(t *testing.T) {
+	now := time.Now()
+	rl := newTestLimiter(2, &now)
+
+	rl.Allow("k")
+	rl.Allow("k")
+	if _, firstBlock := rl.Allow("k"); !firstBlock {
+		t.Fatal("expected the limit to trip")
 	}
 
-	// Advance 2 seconds → ~2 tokens refilled.
-	now = now.Add(2 * time.Second)
-	if allowed, _ := rl.Allow("k"); !allowed {
-		t.Fatal("should be allowed after refill")
-	}
-	if allowed, _ := rl.Allow("k"); !allowed {
-		t.Fatal("second refilled token should be allowed")
-	}
-	if allowed, _ := rl.Allow("k"); allowed {
-		t.Fatal("only ~2 tokens should have refilled")
+	// Advance second-by-second within the window: never allowed, never re-warned.
+	for i := 0; i < 30; i++ {
+		now = now.Add(time.Second)
+		if allowed, firstBlock := rl.Allow("k"); allowed || firstBlock {
+			t.Fatalf("second %d inside window leaked: allowed=%v firstBlock=%v", i+1, allowed, firstBlock)
+		}
 	}
 }
 
 func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(1, 1, &now)
+	rl := newTestLimiter(1, &now)
 
 	if allowed, _ := rl.Allow("a"); !allowed {
 		t.Fatal("first message for a should be allowed")
@@ -82,36 +104,14 @@ func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 	if allowed, _ := rl.Allow("a"); allowed {
 		t.Fatal("second message for a should be blocked")
 	}
-	// Different key has its own bucket.
+	// Different key has its own window.
 	if allowed, _ := rl.Allow("b"); !allowed {
 		t.Fatal("first message for b should be allowed")
 	}
 }
 
-func TestRateLimiter_WarnResetsAfterRecovery(t *testing.T) {
-	now := time.Now()
-	rl := newTestLimiter(60, 60, &now)
-
-	// Drain and trigger the first block.
-	for i := 0; i < 60; i++ {
-		rl.Allow("k")
-	}
-	if _, firstBlock := rl.Allow("k"); !firstBlock {
-		t.Fatal("expected first block warning")
-	}
-
-	// Recover fully, consume, drain again → a NEW streak should warn again.
-	now = now.Add(2 * time.Minute)
-	for i := 0; i < 60; i++ {
-		rl.Allow("k")
-	}
-	if _, firstBlock := rl.Allow("k"); !firstBlock {
-		t.Fatal("a fresh block streak should warn again")
-	}
-}
-
 func TestRateLimiter_NilIsDisabled(t *testing.T) {
-	var rl *RateLimiter // NewRateLimiter(0, 5) returns nil
+	var rl *RateLimiter // NewRateLimiter(0) returns nil
 	allowed, firstBlock := rl.Allow("k")
 	if !allowed || firstBlock {
 		t.Fatal("nil limiter should allow everything")
@@ -119,37 +119,10 @@ func TestRateLimiter_NilIsDisabled(t *testing.T) {
 }
 
 func TestNewRateLimiter_DisabledWhenNonPositive(t *testing.T) {
-	if NewRateLimiter(0, 5) != nil {
+	if NewRateLimiter(0) != nil {
 		t.Fatal("perMinute=0 should return nil (disabled)")
 	}
-	if NewRateLimiter(-5, 5) != nil {
+	if NewRateLimiter(-5) != nil {
 		t.Fatal("negative perMinute should return nil (disabled)")
-	}
-}
-
-func TestNewRateLimiter_BurstDecoupledFromRate(t *testing.T) {
-	// High sustained rate, tiny burst: the burst caps back-to-back sends.
-	rl := NewRateLimiter(120, 3)
-	if rl.capacity != 3 {
-		t.Fatalf("capacity should equal burst (3), got %v", rl.capacity)
-	}
-	if rl.refill != 2.0 { // 120/60
-		t.Fatalf("refill should be perMinute/60 (2.0), got %v", rl.refill)
-	}
-	// Only `burst` messages allowed instantly, regardless of the high rate.
-	for i := 0; i < 3; i++ {
-		if allowed, _ := rl.Allow("k"); !allowed {
-			t.Fatalf("burst message %d should be allowed", i+1)
-		}
-	}
-	if allowed, firstBlock := rl.Allow("k"); allowed || !firstBlock {
-		t.Fatalf("4th instant message should be blocked+warned, got allowed=%v firstBlock=%v", allowed, firstBlock)
-	}
-}
-
-func TestNewRateLimiter_ZeroBurstFallsBackToRate(t *testing.T) {
-	rl := NewRateLimiter(10, 0)
-	if rl.capacity != 10 {
-		t.Fatalf("burst<=0 should fall back to perMinute (10), got %v", rl.capacity)
 	}
 }
