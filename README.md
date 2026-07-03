@@ -7,6 +7,8 @@ A WhatsApp/Telegram/Discord bot that sends a book to readers chunk by chunk and 
 - 📖 Delivers book content progressively (chunk by chunk, per-reader progress)
 - 🤖 Answers questions about what's been read — spoiler-guarded against unread chunks
 - 🔌 Platform-agnostic via the adapter pattern (Telegram, Discord, WhatsApp — run any or all at once)
+- 💛 Collects reader feedback (natural language, e.g. "quero deixar um feedback") into a `feedback` table
+- 🚦 Per-chat rate limiting to shield the paid AI calls + database from spam/DoS
 - 📥 In-process PDF ingestion: parse → store the original in Blob Storage → chunk into Postgres
 - ☁️ Runs on Azure (Container Apps, PostgreSQL Flexible Server, Blob Storage) with OIDC-based CD
 - 🧪 Built with TDD
@@ -32,6 +34,8 @@ internal/
 - **QA** — answers questions using only the chunks the reader has already seen.
 
 Agents are configured via [`scripts/setup_foundry_agents.py`](scripts/setup_foundry_agents.py) (function tools must be set via SDK, not the portal). It prints the agent versions to copy into `AZURE_ROUTER_AGENT_VERSION` / `AZURE_QA_AGENT_VERSION`.
+
+> ℹ️ Feedback is captured via the `send_feedback` router tool (natural language, e.g. "quero deixar um feedback"). After deploying this code you must re-run `setup_foundry_agents.py` and bump `AZURE_ROUTER_AGENT_VERSION` so the Router agent knows the new tool.
 
 **HTTP server (`:8080`)** exposes:
 - `GET /healthz` — liveness probe
@@ -82,6 +86,7 @@ These are read by the bot at startup (`internal/config/config.go`).
 | `DEFAULT_READING_SPEED` | No | `1` | Messages per minute |
 | `MAX_CONCURRENT_READINGS` | No | `100` | Max simultaneous readers |
 | `CONTEXT_WINDOW_CHUNKS` | No | `50` | Max chunks fed to the AI context window |
+| `RATE_LIMIT_PER_MINUTE` | No | `20` | Max messages one chat may send per minute before throttling (guards the paid AI calls + DB from spam/DoS). `0` disables it. |
 
 > ¹ At least one of Telegram, Discord, or WhatsApp must be configured.
 > ² If **any** `WHATSAPP_*` var is set, **all four** are required — partial config is a startup error.

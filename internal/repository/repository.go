@@ -51,6 +51,18 @@ type ReadingProgress struct {
 	IsPaused        bool
 }
 
+// Feedback is a piece of feedback a user left about the bot/service (not a
+// question about a book). UserID is denormalized alongside Platform/Username so
+// the record stays readable even if the user is later deleted.
+type Feedback struct {
+	ID        string
+	UserID    string // may be empty if the author was later deleted
+	Platform  string
+	Username  string
+	Message   string
+	CreatedAt time.Time
+}
+
 // SentMessage represents a message that was sent (for history)
 type SentMessage struct {
 	ID          string
@@ -158,6 +170,12 @@ type ChunkRepository interface {
 
 	// CountByBook returns the total number of chunks stored for a book
 	CountByBook(ctx context.Context, bookID string) (int, error)
+}
+
+// FeedbackRepository handles user feedback persistence
+type FeedbackRepository interface {
+	// Create records a piece of user feedback
+	Create(ctx context.Context, fb *Feedback) error
 }
 
 // MessageRepository handles sent message history

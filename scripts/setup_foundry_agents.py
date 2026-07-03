@@ -1,7 +1,7 @@
 """
 One-shot setup for the Foundry agents.
 
-Adds/refreshes the Router agent with the 10 function tools (the portal can't do
+Adds/refreshes the Router agent with the 11 function tools (the portal can't do
 this — function tools must be configured via SDK/REST per
 https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/function-calling
 ).
@@ -44,6 +44,7 @@ Tool selection:
 - "where am I", "my progress", "how far have I read" → status
 - "send N at a time", "go faster", "slow down", "X chunks per turn" → set_speed (pass the integer in messages_per_turn)
 - "help", "what can you do" → help
+- "I want to give feedback", "here's a suggestion", "quero deixar um feedback", "tenho uma sugestão", "reclamação", complaints or praise ABOUT the bot/app/service itself → send_feedback (pass the user's feedback verbatim in message; if they only announced intent without content yet, pass an empty message)
 - Questions about the book the user is reading, its characters, plot, the author, or short reading-companion chat (greetings, "thanks", "what should I read next") → ask_book_question (pass the user's text verbatim in question)
 - ANY other request — general knowledge ("what's the weather"), coding help, math, translation, recipes, news, jokes unrelated to books, web search, image generation, life advice — → out_of_scope
 
@@ -116,6 +117,11 @@ ROUTER_TOOLS: list[Tool] = [
         "Answer the user's question about what they've read (or short reading-companion chat). Forward the user's original wording.",
         properties={"question": {"type": "string", "description": "The user's question, in their own words."}},
         required=["question"],
+    ),
+    _func(
+        "send_feedback",
+        "Record the user's feedback, suggestion, or complaint about the bot/app itself. Forward the user's wording verbatim.",
+        properties={"message": {"type": "string", "description": "The user's feedback text, in their own words. Empty if they only announced intent to give feedback without content yet."}},
     ),
     _func("out_of_scope", "Use when the user asks anything not related to reading or the current book (general knowledge, coding, math, weather, news, etc)."),
 ]

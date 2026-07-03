@@ -21,6 +21,7 @@ const (
 	IntentSetSpeed    = "set_speed"
 	IntentHelp        = "help"
 	IntentAskQuestion = "ask_book_question"
+	IntentFeedback    = "send_feedback"
 	IntentOutOfScope  = "out_of_scope"
 )
 

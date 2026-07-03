@@ -19,11 +19,13 @@ type BotOrchestrator struct {
 	userRepo        repository.UserRepository
 	bookRepo        repository.BookRepository
 	progressRepo    repository.ProgressRepository
+	feedbackRepo    repository.FeedbackRepository
 	queryHandler    *QueryHandler
 	bookSender      *BookSender
 	bookManager     *service.BookManager
 	router          *IntentRouter
 	ingestion       service.IngestionClient // nil = upload feature disabled
+	rateLimiter     *RateLimiter            // nil = rate limiting disabled
 	ctx             context.Context
 	cancel          context.CancelFunc
 }
@@ -37,22 +39,26 @@ func NewBotOrchestrator(
 	userRepo repository.UserRepository,
 	bookRepo repository.BookRepository,
 	progressRepo repository.ProgressRepository,
+	feedbackRepo repository.FeedbackRepository,
 	queryHandler *QueryHandler,
 	bookSender *BookSender,
 	bookManager *service.BookManager,
 	router *IntentRouter,
 	ingestion service.IngestionClient,
+	rateLimiter *RateLimiter,
 ) *BotOrchestrator {
 	return &BotOrchestrator{
 		messagingClient: client,
 		userRepo:        userRepo,
 		bookRepo:        bookRepo,
 		progressRepo:    progressRepo,
+		feedbackRepo:    feedbackRepo,
 		queryHandler:    queryHandler,
 		bookSender:      bookSender,
 		bookManager:     bookManager,
 		router:          router,
 		ingestion:       ingestion,
+		rateLimiter:     rateLimiter,
 	}
 }
 
@@ -104,6 +110,20 @@ func (b *BotOrchestrator) handleMessage(msg adapters.IncomingMessage) {
 		log.Printf("🔘 Button tap from %s (%s): action=%q (no agent call)", msg.Username, msg.UserID, msg.Action)
 	} else {
 		log.Printf("📨 Received message from %s (%s): %s", msg.Username, msg.UserID, msg.Text)
+	}
+
+	// Rate limit before touching the DB or the (paid) AI agents. Keyed per
+	// chat+platform so one abusive sender can't spend our Foundry budget or
+	// hammer Postgres. The user is warned once per burst, then silently dropped.
+	if b.rateLimiter != nil {
+		allowed, firstBlock := b.rateLimiter.Allow(string(msg.Platform) + ":" + msg.ChatID)
+		if !allowed {
+			log.Printf("🚦 Rate limited %s on %s", msg.ChatID, msg.Platform)
+			if firstBlock {
+				b.sendMessage(ctx, msg.ChatID, msgRateLimited)
+			}
+			return
+		}
 	}
 
 	// Ensure user exists in database
@@ -204,6 +224,9 @@ func (b *BotOrchestrator) dispatchIntent(ctx context.Context, user *repository.U
 			return
 		}
 		b.handleQuestionText(ctx, user, chatID, question)
+	case IntentFeedback:
+		message, _ := intent.Arguments["message"].(string)
+		b.cmdFeedback(ctx, user, chatID, message)
 	case IntentOutOfScope:
 		b.sendMessage(ctx, chatID, msgOutOfScope)
 	default:

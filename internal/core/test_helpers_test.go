@@ -118,6 +118,7 @@ func newTestOrchestrator(t *testing.T) (
 	pr := &testutil.MockProgressRepo{Progresses: map[string]*repository.ReadingProgress{}}
 	cr := &testutil.MockChunkRepo{Chunks: map[string]*repository.BookChunk{}}
 	mr := &testutil.MockMessageRepo{}
+	fr := &testutil.MockFeedbackRepo{}
 
 	qaClient := &mockFoundryClient{
 		Response:  &service.AgentResponse{Text: "AI response"},
@@ -131,7 +132,7 @@ func newTestOrchestrator(t *testing.T) (
 	bs := NewBookSender(mc, br, pr, mr)
 	bm := service.NewBookManager(br, cr)
 	router := NewIntentRouter(routerClient, "Router", "test")
-	orch := NewBotOrchestrator(mc, ur, br, pr, qh, bs, bm, router, nil)
+	orch := NewBotOrchestrator(mc, ur, br, pr, fr, qh, bs, bm, router, nil, nil)
 
 	return orch, mc, ur, br, pr, cr
 }
