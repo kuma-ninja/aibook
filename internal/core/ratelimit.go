@@ -5,65 +5,53 @@ import (
 	"time"
 )
 
-// RateLimiter is an in-memory, per-key token bucket used to throttle abusive
-// senders before their messages reach the (paid) Foundry AI calls or the DB.
+// RateLimiter is an in-memory, per-key fixed-window rate limiter: each key may
+// send up to `limit` messages per one-minute window. Once the limit is hit,
+// every further message in that window is dropped — no reply, no AI call — until
+// the window rolls over and the full allowance resets. This throttles abusive
+// senders before they reach the paid Foundry calls or the DB.
 //
-// It is process-local: with a single Container App replica that's exactly the
-// blast radius we care about. If the app is ever scaled horizontally each
-// replica keeps its own buckets, so the effective limit becomes perMinute ×
-// replicas — acceptable for basic spam/DoS protection, but swap in a shared
-// store (e.g. Redis) if strict global limits ever matter.
+// Process-local: with a single Container App replica that's the whole blast
+// radius. Scaled horizontally, each replica keeps its own counters (effective
+// limit = limit × replicas) — fine for basic spam/DoS defense; use a shared
+// store (Redis) if a strict global limit ever matters.
 type RateLimiter struct {
-	mu       sync.Mutex
-	buckets  map[string]*tokenBucket
-	capacity float64       // max tokens (also the burst size)
-	refill   float64       // tokens added per second
-	idleTTL  time.Duration // buckets untouched for longer than this are pruned
-	now      func() time.Time
+	mu         sync.Mutex
+	windows    map[string]*window
+	limit      int
+	windowSize time.Duration // fixed at one minute
+	idleTTL    time.Duration // keys untouched for longer than this are pruned
+	now        func() time.Time
 }
 
-type tokenBucket struct {
-	tokens   float64
-	lastSeen time.Time
-	warned   bool // whether the "slow down" notice was already sent this streak
+type window struct {
+	start  time.Time
+	count  int
+	warned bool // whether the one-time "slow down" notice was sent this window
 }
 
-// NewRateLimiter builds a limiter allowing a sustained rate of perMinute
-// messages per key, with a burst capacity of `burst` messages back-to-back.
-// A background janitor prunes idle buckets so memory can't grow without bound.
-//
-// Burst is decoupled from rate specifically for WhatsApp: Meta enforces its own
-// outbound "pair rate limit" (#131056) that trips after only a handful of
-// replies to the same user within a few seconds. Keeping `burst` small (below
-// that threshold) makes OUR limiter engage first — so we can deliver a single
-// "slow down" notice while we still have outbound budget, then go quiet, instead
-// of machine-gunning replies that Meta rejects (and paying for the AI call on
-// each one).
-//
-// perMinute <= 0 returns nil, meaning "disabled" — callers must nil-check.
-// burst <= 0 falls back to perMinute (the old coupled behavior).
-func NewRateLimiter(perMinute, burst int) *RateLimiter {
+// NewRateLimiter builds a limiter allowing perMinute messages per rolling minute
+// per key. A background janitor prunes idle keys so memory can't grow without
+// bound. perMinute <= 0 returns nil, meaning "disabled" — callers must nil-check.
+func NewRateLimiter(perMinute int) *RateLimiter {
 	if perMinute <= 0 {
 		return nil
 	}
-	if burst <= 0 {
-		burst = perMinute
-	}
 	rl := &RateLimiter{
-		buckets:  make(map[string]*tokenBucket),
-		capacity: float64(burst),
-		refill:   float64(perMinute) / 60.0,
-		idleTTL:  10 * time.Minute,
-		now:      time.Now,
+		windows:    make(map[string]*window),
+		limit:      perMinute,
+		windowSize: time.Minute,
+		idleTTL:    10 * time.Minute,
+		now:        time.Now,
 	}
 	go rl.janitor()
 	return rl
 }
 
-// Allow consumes one token for key. It returns whether the message is allowed
-// and, when it is NOT, firstBlock=true exactly once per blocked streak so the
-// caller can warn the user a single time instead of on every dropped message
-// (which would turn the bot into its own amplifier).
+// Allow records one message for key and reports whether it's within the limit.
+// When blocked, firstBlock is true exactly once per window so the caller can send
+// a single "slow down" notice; every later message in the same window returns
+// firstBlock=false and is dropped silently (no reply, no AI call).
 func (rl *RateLimiter) Allow(key string) (allowed bool, firstBlock bool) {
 	if rl == nil {
 		return true, false
@@ -73,52 +61,40 @@ func (rl *RateLimiter) Allow(key string) (allowed bool, firstBlock bool) {
 	defer rl.mu.Unlock()
 
 	now := rl.now()
-	b, ok := rl.buckets[key]
-	if !ok {
-		b = &tokenBucket{tokens: rl.capacity, lastSeen: now}
-		rl.buckets[key] = b
-	}
-
-	// Refill proportional to elapsed time, capped at capacity.
-	elapsed := now.Sub(b.lastSeen).Seconds()
-	if elapsed > 0 {
-		b.tokens = minFloat(rl.capacity, b.tokens+elapsed*rl.refill)
-	}
-	b.lastSeen = now
-
-	if b.tokens >= 1 {
-		b.tokens--
-		b.warned = false // recovered: allow a fresh warning next time they overflow
+	w, ok := rl.windows[key]
+	if !ok || now.Sub(w.start) >= rl.windowSize {
+		// New key, or the previous window has fully elapsed → fresh allowance.
+		rl.windows[key] = &window{start: now, count: 1}
 		return true, false
 	}
 
-	// Out of tokens — block. Warn only on the first block of this streak.
-	if !b.warned {
-		b.warned = true
+	if w.count < rl.limit {
+		w.count++
+		return true, false
+	}
+
+	// Limit reached for this window: block. Warn exactly once.
+	if !w.warned {
+		w.warned = true
 		return false, true
 	}
 	return false, false
 }
 
-// janitor periodically drops buckets that haven't been touched recently.
+// janitor periodically drops windows whose start is older than idleTTL. Active
+// keys reset their window (and thus start) at least once a minute, so they're
+// never pruned mid-use; only genuinely idle keys are reclaimed.
 func (rl *RateLimiter) janitor() {
 	ticker := time.NewTicker(rl.idleTTL)
 	defer ticker.Stop()
 	for range ticker.C {
 		cutoff := rl.now().Add(-rl.idleTTL)
 		rl.mu.Lock()
-		for k, b := range rl.buckets {
-			if b.lastSeen.Before(cutoff) {
-				delete(rl.buckets, k)
+		for k, w := range rl.windows {
+			if w.start.Before(cutoff) {
+				delete(rl.windows, k)
 			}
 		}
 		rl.mu.Unlock()
 	}
-}
-
-func minFloat(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
 }

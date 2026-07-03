@@ -93,9 +93,9 @@ func main() {
 
 	// Shared per-chat rate limiter guarding the paid AI calls + DB from spam.
 	// One instance across all adapters (keys are namespaced by platform).
-	rateLimiter := core.NewRateLimiter(cfg.RateLimitPerMinute, cfg.RateLimitBurst)
+	rateLimiter := core.NewRateLimiter(cfg.RateLimitPerMinute)
 	if rateLimiter != nil {
-		fmt.Printf("  🚦 Rate limit: %d msg/min per chat (burst %d)\n", cfg.RateLimitPerMinute, cfg.RateLimitBurst)
+		fmt.Printf("  🚦 Rate limit: %d msg/min per chat\n", cfg.RateLimitPerMinute)
 	} else {
 		fmt.Println("  🚦 Rate limit: disabled")
 	}
