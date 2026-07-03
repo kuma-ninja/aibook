@@ -56,6 +56,7 @@ func main() {
 	chunkRepo := repository.NewChunkRepository(db.DB)
 	progressRepo := repository.NewProgressRepository(db.DB)
 	messageRepo := repository.NewMessageRepository(db.DB)
+	feedbackRepo := repository.NewFeedbackRepository(db.DB)
 
 	// Initialize services
 	foundryClient := service.NewFoundryAgentService(cfg.AzureAIProjectEndpoint, cfg.AzureAIKey)
@@ -90,6 +91,15 @@ func main() {
 	queryHandler := core.NewQueryHandler(foundryClient, cfg.AzureQAAgentName, cfg.AzureQAAgentVersion, contextBuilder, antiSpoiler)
 	intentRouter := core.NewIntentRouter(foundryClient, cfg.AzureRouterAgentName, cfg.AzureRouterAgentVersion)
 
+	// Shared per-chat rate limiter guarding the paid AI calls + DB from spam.
+	// One instance across all adapters (keys are namespaced by platform).
+	rateLimiter := core.NewRateLimiter(cfg.RateLimitPerMinute)
+	if rateLimiter != nil {
+		fmt.Printf("  🚦 Rate limit: %d messages/min per chat\n", cfg.RateLimitPerMinute)
+	} else {
+		fmt.Println("  🚦 Rate limit: disabled")
+	}
+
 	fmt.Println("✅ Services initialized")
 
 	// Check Foundry availability
@@ -118,11 +128,13 @@ func main() {
 			userRepo,
 			bookRepo,
 			progressRepo,
+			feedbackRepo,
 			queryHandler,
 			bookSender,
 			bookManager,
 			intentRouter,
 			ingestionClient,
+			rateLimiter,
 		)
 
 		if err := bot.Start(ctx); err != nil {

@@ -30,6 +30,7 @@ var _ repository.BookRepository = (*MockBookRepo)(nil)
 var _ repository.ProgressRepository = (*MockProgressRepo)(nil)
 var _ repository.ChunkRepository = (*MockChunkRepo)(nil)
 var _ repository.MessageRepository = (*MockMessageRepo)(nil)
+var _ repository.FeedbackRepository = (*MockFeedbackRepo)(nil)
 
 // ---------------------------------------------------------------------------
 // MockMessagingClient implements adapters.MessagingClient
@@ -520,4 +521,29 @@ func (m *MockMessageRepo) GetByUserAndBook(_ context.Context, _, _ string, _ int
 
 func (m *MockMessageRepo) GetChunksReadByUser(_ context.Context, _, _ string) ([]int, error) {
 	return m.ChunksRead, nil
+}
+
+// ---------------------------------------------------------------------------
+// MockFeedbackRepo implements repository.FeedbackRepository
+// ---------------------------------------------------------------------------
+
+// MockFeedbackRepo records feedback in memory for assertion.
+type MockFeedbackRepo struct {
+	Feedback  []*repository.Feedback
+	CreateErr error
+}
+
+func (m *MockFeedbackRepo) Create(_ context.Context, fb *repository.Feedback) error {
+	if m.CreateErr != nil {
+		return m.CreateErr
+	}
+	m.Feedback = append(m.Feedback, fb)
+	return nil
+}
+
+func (m *MockFeedbackRepo) List(_ context.Context, limit int) ([]*repository.Feedback, error) {
+	if limit > 0 && limit < len(m.Feedback) {
+		return m.Feedback[:limit], nil
+	}
+	return m.Feedback, nil
 }

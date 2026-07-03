@@ -77,6 +77,15 @@ func setupInMemoryDB() (*sql.DB, error) {
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
 		FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 	);
+
+	CREATE TABLE IF NOT EXISTS feedback (
+		id TEXT PRIMARY KEY,
+		user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+		platform TEXT NOT NULL,
+		username TEXT NOT NULL,
+		message TEXT NOT NULL,
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
 	`
 
 	if _, err := db.Exec(schema); err != nil {
@@ -90,7 +99,7 @@ func setupInMemoryDB() (*sql.DB, error) {
 // cleanupTestDB truncates all tables in reverse-FK order for test isolation.
 // Call at the start of each test setup to ensure clean state.
 func cleanupTestDB(db *sql.DB) error {
-	tables := []string{"sent_messages", "reading_progress", "book_chunks", "books", "users"}
+	tables := []string{"feedback", "sent_messages", "reading_progress", "book_chunks", "books", "users"}
 	for _, table := range tables {
 		if _, err := db.Exec("DELETE FROM " + table); err != nil {
 			return err

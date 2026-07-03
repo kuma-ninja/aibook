@@ -48,6 +48,11 @@ type Config struct {
 	DefaultReadingSpeed   int // Messages per minute
 	MaxConcurrentReadings int // Max users reading simultaneously
 	ContextWindowChunks   int // Max chunks to include in AI context window
+
+	// RateLimitPerMinute caps how many messages a single chat may send per
+	// minute before they're throttled (protects the paid AI calls + DB from
+	// spam/DoS). 0 disables rate limiting.
+	RateLimitPerMinute int
 }
 
 // LoadConfig loads configuration from environment variables
@@ -74,6 +79,7 @@ func LoadConfig() (*Config, error) {
 		DefaultReadingSpeed:   getEnvAsInt("DEFAULT_READING_SPEED", 1),
 		MaxConcurrentReadings: getEnvAsInt("MAX_CONCURRENT_READINGS", 100),
 		ContextWindowChunks:   getEnvAsInt("CONTEXT_WINDOW_CHUNKS", 50),
+		RateLimitPerMinute:    getEnvAsInt("RATE_LIMIT_PER_MINUTE", 20),
 	}
 
 	// Per D-13: if any WhatsApp var is set, all 4 must be set

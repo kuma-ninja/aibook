@@ -62,6 +62,13 @@ const (
 	msgSpeedAtMostF  = "❌ A velocidade deve ser no máximo %d (para evitar spam na API).\n\nTente um valor entre 1 e %d."
 	msgSpeedUpdatedF = "⚡ **Velocidade de Leitura Atualizada**\n\n%s agora enviará %d mensagem(ns) por vez.\nDiga \"próximo\" para continuar."
 
+	// Feedback.
+	msgFeedbackThanks = "💛 Obrigado pelo seu feedback! Ele foi registrado e ajuda muito a melhorar o AIBook."
+	msgFeedbackEmpty  = "💬 Claro! É só me contar o que você achou — pode escrever sua sugestão ou crítica que eu registro."
+
+	// Rate limiting — shown once when a user sends messages too quickly.
+	msgRateLimited = "🚦 Calma aí! Você está enviando mensagens muito rápido. Aguarde alguns instantes e tente de novo. 😊"
+
 	// Fallback used when a book's title can't be resolved.
 	msgDefaultBookTitle = "seu livro"
 
@@ -93,6 +100,7 @@ Experimente coisas como:
 • "listar livros" — ver o que está disponível
 • "onde eu estou?" — verificar seu progresso
 • "enviar 3 por vez" — mudar a velocidade dos trechos
+• "quero deixar um feedback" — enviar uma sugestão ou crítica
 
 Ou simplesmente me pergunte algo sobre o que você já leu!`
 
