@@ -6,11 +6,11 @@ import (
 )
 
 // newTestLimiter builds a limiter with a controllable clock and no janitor
-// goroutine, so tests are deterministic.
-func newTestLimiter(perMinute int, now *time.Time) *RateLimiter {
+// goroutine, so tests are deterministic. capacity = burst, refill = perMinute/60.
+func newTestLimiter(perMinute, burst int, now *time.Time) *RateLimiter {
 	return &RateLimiter{
 		buckets:  make(map[string]*tokenBucket),
-		capacity: float64(perMinute),
+		capacity: float64(burst),
 		refill:   float64(perMinute) / 60.0,
 		idleTTL:  10 * time.Minute,
 		now:      func() time.Time { return *now },
@@ -19,7 +19,7 @@ func newTestLimiter(perMinute int, now *time.Time) *RateLimiter {
 
 func TestRateLimiter_AllowsUpToCapacityThenBlocks(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(5, &now)
+	rl := newTestLimiter(5, 5, &now)
 
 	// First 5 messages (the burst capacity) are allowed.
 	for i := 0; i < 5; i++ {
@@ -47,7 +47,7 @@ func TestRateLimiter_AllowsUpToCapacityThenBlocks(t *testing.T) {
 
 func TestRateLimiter_RefillsOverTime(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(60, &now) // 1 token/sec
+	rl := newTestLimiter(60, 60, &now) // 1 token/sec
 
 	// Drain the bucket.
 	for i := 0; i < 60; i++ {
@@ -74,7 +74,7 @@ func TestRateLimiter_RefillsOverTime(t *testing.T) {
 
 func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(1, &now)
+	rl := newTestLimiter(1, 1, &now)
 
 	if allowed, _ := rl.Allow("a"); !allowed {
 		t.Fatal("first message for a should be allowed")
@@ -90,7 +90,7 @@ func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 
 func TestRateLimiter_WarnResetsAfterRecovery(t *testing.T) {
 	now := time.Now()
-	rl := newTestLimiter(60, &now)
+	rl := newTestLimiter(60, 60, &now)
 
 	// Drain and trigger the first block.
 	for i := 0; i < 60; i++ {
@@ -111,7 +111,7 @@ func TestRateLimiter_WarnResetsAfterRecovery(t *testing.T) {
 }
 
 func TestRateLimiter_NilIsDisabled(t *testing.T) {
-	var rl *RateLimiter // NewRateLimiter(0) returns nil
+	var rl *RateLimiter // NewRateLimiter(0, 5) returns nil
 	allowed, firstBlock := rl.Allow("k")
 	if !allowed || firstBlock {
 		t.Fatal("nil limiter should allow everything")
@@ -119,10 +119,37 @@ func TestRateLimiter_NilIsDisabled(t *testing.T) {
 }
 
 func TestNewRateLimiter_DisabledWhenNonPositive(t *testing.T) {
-	if NewRateLimiter(0) != nil {
+	if NewRateLimiter(0, 5) != nil {
 		t.Fatal("perMinute=0 should return nil (disabled)")
 	}
-	if NewRateLimiter(-5) != nil {
+	if NewRateLimiter(-5, 5) != nil {
 		t.Fatal("negative perMinute should return nil (disabled)")
+	}
+}
+
+func TestNewRateLimiter_BurstDecoupledFromRate(t *testing.T) {
+	// High sustained rate, tiny burst: the burst caps back-to-back sends.
+	rl := NewRateLimiter(120, 3)
+	if rl.capacity != 3 {
+		t.Fatalf("capacity should equal burst (3), got %v", rl.capacity)
+	}
+	if rl.refill != 2.0 { // 120/60
+		t.Fatalf("refill should be perMinute/60 (2.0), got %v", rl.refill)
+	}
+	// Only `burst` messages allowed instantly, regardless of the high rate.
+	for i := 0; i < 3; i++ {
+		if allowed, _ := rl.Allow("k"); !allowed {
+			t.Fatalf("burst message %d should be allowed", i+1)
+		}
+	}
+	if allowed, firstBlock := rl.Allow("k"); allowed || !firstBlock {
+		t.Fatalf("4th instant message should be blocked+warned, got allowed=%v firstBlock=%v", allowed, firstBlock)
+	}
+}
+
+func TestNewRateLimiter_ZeroBurstFallsBackToRate(t *testing.T) {
+	rl := NewRateLimiter(10, 0)
+	if rl.capacity != 10 {
+		t.Fatalf("burst<=0 should fall back to perMinute (10), got %v", rl.capacity)
 	}
 }

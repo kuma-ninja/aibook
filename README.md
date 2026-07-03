@@ -86,7 +86,8 @@ These are read by the bot at startup (`internal/config/config.go`).
 | `DEFAULT_READING_SPEED` | No | `1` | Messages per minute |
 | `MAX_CONCURRENT_READINGS` | No | `100` | Max simultaneous readers |
 | `CONTEXT_WINDOW_CHUNKS` | No | `50` | Max chunks fed to the AI context window |
-| `RATE_LIMIT_PER_MINUTE` | No | `20` | Max messages one chat may send per minute before throttling (guards the paid AI calls + DB from spam/DoS). `0` disables it. |
+| `RATE_LIMIT_PER_MINUTE` | No | `12` | Sustained max messages one chat may send per minute before throttling (guards the paid AI calls + DB from spam/DoS). `0` disables it. |
+| `RATE_LIMIT_BURST` | No | `5` | Max messages a chat may send back-to-back (token-bucket capacity). Kept below WhatsApp's outbound pair rate limit (#131056) so our throttle — and its one-time "slow down" notice — engages first. `0` falls back to `RATE_LIMIT_PER_MINUTE`. |
 
 > ¹ At least one of Telegram, Discord, or WhatsApp must be configured.
 > ² If **any** `WHATSAPP_*` var is set, **all four** are required — partial config is a startup error.
