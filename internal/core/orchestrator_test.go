@@ -26,7 +26,7 @@ func TestDispatchIntent_Routing(t *testing.T) {
 		{
 			name:         "help",
 			intent:       &service.ToolCall{Name: IntentHelp},
-			wantContains: "Urso Leitor",
+			wantContains: "Seu Companheiro de Leitura",
 		},
 		{
 			name:         "list books empty",
@@ -294,7 +294,7 @@ func TestHandleMessage_RoutesViaRouter(t *testing.T) {
 	})
 
 	require.NotEmpty(t, mc.SentMessages)
-	assert.Contains(t, mc.SentMessages[0].Text, "Urso Leitor")
+	assert.Contains(t, mc.SentMessages[0].Text, "Seu Companheiro de Leitura")
 }
 
 func TestHandleMessage_FallsBackToQuestionOnNilCall(t *testing.T) {

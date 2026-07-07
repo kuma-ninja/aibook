@@ -89,20 +89,18 @@ const (
 	msgStatusFooter     = "Diga \"próximo\" para continuar lendo!"
 
 	// Help.
-	msgHelp = `📚 **Urso Leitor**
+	msgHelp = `📚 **Seu Companheiro de Leitura**
 
-Apenas me diga o que você quer fazer — sem comandos.
+Aqui está tudo que podemos fazer juntos:
 
-Experimente coisas como:
-• "próximo" ou "continuar" — enviar a próxima parte do seu livro
-• "começar Vidas Secas" — iniciar (ou trocar para) um livro pelo nome
-• "pausar" / "retomar" — controlar sua sessão de leitura
+• "próximo" ou "continuar" — próxima parte do seu livro
+• "começar Vidas Secas" — iniciar (ou trocar para) um livro
 • "listar livros" — ver o que está disponível
 • "onde eu estou?" — verificar seu progresso
 • "enviar 3 por vez" — mudar a velocidade dos trechos
-• "quero deixar um feedback" — enviar uma sugestão ou crítica
+• "quero deixar um feedback" — mandar sugestão ou crítica
 
-Ou simplesmente me pergunte algo sobre o que você já leu!`
+E é claro, me pergunte sobre o que você já leu! 📖`
 
 	// Appended to the help text when PDF uploads are enabled on this server.
 	msgHelpUploads = "\n\n📎 Quer ler um livro seu? É só me enviar um PDF que eu adiciono à sua biblioteca privada."
@@ -141,7 +139,7 @@ Ou simplesmente me pergunte algo sobre o que você já leu!`
 	msgUntitled             = "Sem título"
 
 	// Routing / start.
-	msgOutOfScope          = "Sou um companheiro de leitura, então só posso ajudar com o livro que você está lendo. Pergunte sobre o seu livro atual, ou diga \"listar livros\" para começar um novo."
+	msgOutOfScope          = "Sou um companheiro de leitura, então só posso ajudar com o livro que você está lendo. Pergunte sobre o seu livro atual, ou diga \"ajuda\" para ver tudo o que posso fazer."
 	msgWhichBookToStart    = "Qual livro você gostaria de começar? Diga \"listar livros\" para ver as opções."
 	msgNoBookMatchF        = "📚 Não encontrei nenhum livro correspondente a \"%s\". Diga \"listar livros\" para ver o que está disponível."
 	msgMultipleBooksMatchF = "📚 Vários livros correspondem a \"%s\". Qual deles?\n\n"
