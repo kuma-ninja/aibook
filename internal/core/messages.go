@@ -95,7 +95,6 @@ Aqui está tudo que podemos fazer juntos:
 
 • "próximo" ou "continuar" — próxima parte do seu livro
 • "começar Vidas Secas" — iniciar (ou trocar para) um livro
-• "pausar" / "retomar" — pausar ou continuar a leitura
 • "listar livros" — ver o que está disponível
 • "onde eu estou?" — verificar seu progresso
 • "enviar 3 por vez" — mudar a velocidade dos trechos
