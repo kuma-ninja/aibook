@@ -1,7 +1,10 @@
-# Stage 1: Builder
-FROM golang:1.24-bookworm AS builder
+# Stage 1: Builder (Alpine - lightweight)
+FROM golang:1.24-alpine AS builder
 
 WORKDIR /src
+
+# Install minimal build dependencies
+RUN apk add --no-cache git ca-certificates tzdata
 
 # Copy dependency files first (layer caching)
 COPY go.mod go.sum ./
@@ -12,23 +15,17 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux \
     go build -o /bot -ldflags="-s -w" ./cmd/bot
 
-# Stage 2: Runtime
-FROM debian:bookworm-slim
+# Stage 2: Runtime (scratch - minimal image)
+FROM scratch
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+# Copy CA certificates from builder for HTTPS requests
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+# Copy timezone data for proper time handling
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 
-RUN groupadd -r aibook && useradd -r -g aibook -d /app aibook
-
-WORKDIR /app
-
-RUN chown -R aibook:aibook /app
-
-COPY --from=builder /bot /app/bot
-
-USER aibook
+# Copy the binary
+COPY --from=builder /bot /bot
 
 EXPOSE 8080
 
-ENTRYPOINT ["/app/bot"]
+ENTRYPOINT ["/bot"]
